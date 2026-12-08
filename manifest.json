@@ -1,0 +1,19 @@
+{
+  "name": "Leanne's Wellness Helper",
+  "short_name": "Wellness Helper",
+  "description": "A simple, accessible daily wellness and health helper.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FF6B00",
+  "theme_color": "#FF6B00",
+  "icons": [
+    {
+      "src": "./icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

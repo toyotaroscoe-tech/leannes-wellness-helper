@@ -1,0 +1,27 @@
+<svg xmlns="http://w3.org" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF6B00" />
+      <stop offset="50%" stop-color="#FFB800" />
+      <stop offset="100%" stop-color="#84CC16" />
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed background (no rounded corners so maskable icons fill edge-to-edge) -->
+  <rect width="512" height="512" fill="url(#bg-grad)" />
+
+  <!-- Safe-zone centered icon (kept within inner 80% circle) -->
+  <g filter="url(#shadow)" transform="translate(256, 256)">
+    <!-- Soft white inner badge -->
+    <circle cx="0" cy="0" r="145" fill="#FFFFFF" />
+    
+    <!-- Wellness Heart + Leaf motif -->
+    <path d="M 0,72 C -12,60 -78,12 -78,-34 C -78,-62 -56,-82 -30,-82 C -14,-82 -3,-73 0,-64 C 3,-73 14,-82 30,-82 C 56,-82 78,-62 78,-34 C 78,12 12,60 0,72 Z" fill="#FF6B00" />
+    
+    <!-- Accent Lime Leaf sprouting from top-right -->
+    <path d="M 10,-62 C 18,-95 55,-105 72,-92 C 62,-65 35,-55 10,-62 Z" fill="#65A30D" />
+  </g>
+</svg>

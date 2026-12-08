@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#F37021" />
+  <title>Leanne's Wellness Helper</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon-512.svg" />
+  <style>
+
+    :root {
+      --orange: #F37021;
+      --orange-dark: #D95B10;
+      --green: #78BE20;
+      --bg: #F6F5F0;
+      --card: #FFFFFF;
+      --text: #1F2421;
+      --muted: #666B68;
+      --border: #E5E3DC;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: rgba(243, 112, 33, 0.2);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    input, textarea {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      padding-bottom: 110px;
+    }
+    .header {
+      background: var(--orange);
+      color: #FFFFFF;
+      padding: 22px 18px 20px;
+      text-align: center;
+      position: relative;
+      border-bottom: 6px solid var(--green);
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 1.55rem;
+      font-weight: 800;
+      line-height: 1.18;
+      letter-spacing: -0.01em;
+    }
+    .gear-btn {
+      position: absolute;
+      top: 16px;
+      right: 14px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.22);
+      color: #FFFFFF;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .container {
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 18px 16px;
+    }
+    .grid-2x2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 12px 16px;
+      text-align: center;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.04);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.08s ease;
+    }
+    .tile:active {
+      transform: scale(0.97);
+      background: #FFF8F3;
+    }
+    .tile-icon {
+      width: 52px;
+      height: 52px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tile-title {
+      font-weight: 700;
+      font-size: 0.98rem;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .tile-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.04);
+      margin-bottom: 14px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .card-title {
+      font-weight: 700;
+      font-size: 1.05rem;
+      margin: 0;
+    }
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--orange);
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+    .routine-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 6px;
+      border-top: 1px solid #F0EEE8;
+      cursor: pointer;
+    }
+    .routine-item:first-of-type {
+      border-top: none;
+    }
+    .check-box {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 2px solid #8C6D53;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 0.95rem;
+      color: #FFFFFF;
+      background: #FFFFFF;
+      flex-shrink: 0;
+    }
+    .check-box.checked {
+      background: #8C6D53;
+      border-color: #8C6D53;
+    }
+    .routine-label {
+      font-size: 0.94rem;
+      font-weight: 500;
+    }
+    .routine-label.checked {
+      text-decoration: line-through;
+      color: var(--muted);
+    }
+    .footer-note {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+    .view {
+      display: none;
+    }
+    .view.active {
+      display: block;
+    }
+    .back-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .back-btn {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .slider-group {
+      margin-bottom: 16px;
+    }
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 0.92rem;
+      margin-bottom: 6px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--orange);
+      height: 28px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .chip {
+      padding: 8px 13px;
+      border-radius: 20px;
+      border: 1.5px solid var(--border);
+      background: #FFFFFF;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.selected {
+      background: #FFF0E6;
+      border-color: var(--orange);
+      color: var(--orange-dark);
+    }
+    textarea, input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      margin-bottom: 12px;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 14px;
+      background: var(--green);
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: 1rem;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .btn-secondary {
+      width: 100%;
+      padding: 12px;
+      border: 1.5px solid var(--orange);
+      border-radius: 14px;
+      background: #FFF6F0;
+      color: var(--orange-dark);
+      font-weight: 700;
+      font-size: 0.94rem;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .log-entry {
+      border-top: 1px solid #EEECE6;
+      padding: 10px 0;
+      font-size: 0.88rem;
+    }
+    .log-entry:first-child {
+      border-top: none;
+    }
+    .badge {
+      display: inline-block;
+      background: #EEF7E1;
+      color: #46780C;
+      font-weight: 700;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 10px;
+      margin-right: 4px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1F2421;
+      color: #FFFFFF;
+      padding: 10px 18px;
+      border-radius: 24px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      z-index: 999;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>Leanne's<br/>Wellness Helper</h1>
+    <button type="button" class="gear-btn" onclick="openView('settings')" aria-label="Settings">&#9881;</button>
+  </div>
+
+  <div class="container">
+
+    <!-- HOME VIEW -->
+    <div id="view-home" class="view active">
+      <div class="grid-2x2">
+        <div class="tile" role="button" tabindex="0" onclick="openView('checkin')">
+          <div class="tile-icon">
+            <svg width="46" height="46" viewBox="0 0 48 48" fill="none">
+              <rect x="18" y="6" width="12" height="22" rx="6" fill="#F37021" stroke="#1F2421" stroke-width="2.5"/>
+              <path d="M11 22C11 29.18 16.82 35 24 35C31.18 35 37 29.18 37 22" stroke="#1F2421" stroke-width="2.5" stroke-linecap="round"/>
+              <line x1="24" y1="35" x2="24" y2="42" stroke="#1F2421" stroke-width="2.5" stroke-linecap="round"/>
+              <line x1="17" y1="42" x2="31" y2="42" stroke="#1F2421" stroke-width="2.5" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="tile-title">Daily Check-In</div>
+          <div class="tile-sub">Voice logging energy, sleep, hot flashes</div>
+        </div>
+
+        <div class="tile" role="button" tabindex="0" onclick="openView('supplements')">
+          <div class="tile-icon">
+            <svg width="52" height="46" viewBox="0 0 54 48" fill="none">
+              <rect x="4" y="14" width="32" height="24" rx="5" fill="#F7B286" stroke="#1F2421" stroke-width="2.5"/>
+              <path d="M13 14L16 9H24L27 14" stroke="#1F2421" stroke-width="2.5" stroke-linejoin="round"/>
+              <circle cx="20" cy="26" r="6" fill="#FFFFFF" stroke="#1F2421" stroke-width="2.5"/>
+              <path d="M36 27C36 19 44 14 50 14C50 22 45 29 36 27Z" fill="#78BE20" stroke="#1F2421" stroke-width="2.3"/>
+            </svg>
+          </div>
+          <div class="tile-title">My Supplements</div>
+          <div class="tile-sub">Snap bottles and check daily routine</div>
+        </div>
+
+        <div class="tile" role="button" tabindex="0" onclick="openView('support')">
+          <div class="tile-icon">
+            <svg width="52" height="46" viewBox="0 0 54 48" fill="none">
+              <circle cx="20" cy="21" r="7" fill="#FFD166" stroke="#1F2421" stroke-width="2.3"/>
+              <line x1="20" y1="8" x2="20" y2="11" stroke="#1F2421" stroke-width="2.3" stroke-linecap="round"/>
+              <line x1="10" y1="12" x2="12" y2="14" stroke="#1F2421" stroke-width="2.3" stroke-linecap="round"/>
+              <line x1="7" y1="21" x2="10" y2="21" stroke="#1F2421" stroke-width="2.3" stroke-linecap="round"/>
+              <path d="M22 35C22 28 28 23 32 23C36 23 42 28 42 35H22Z" fill="#F497A9" stroke="#1F2421" stroke-width="2.3"/>
+              <path d="M16 35C16 30 20 27 24 27L28 35H16Z" fill="#F7B5C2" stroke="#1F2421" stroke-width="2.2"/>
+              <path d="M48 35C48 30 44 27 40 27L36 35H48Z" fill="#F7B5C2" stroke="#1F2421" stroke-width="2.2"/>
+            </svg>
+          </div>
+          <div class="tile-title">Gentle Support</div>
+          <div class="tile-sub">Holistic ideas and pattern insights</div>
+        </div>
+
+        <div class="tile" role="button" tabindex="0" onclick="openView('summary')">
+          <div class="tile-icon">
+            <svg width="46" height="46" viewBox="0 0 48 48" fill="none">
+              <rect x="11" y="9" width="26" height="33" rx="4" fill="#FFFFFF" stroke="#1F2421" stroke-width="2.5"/>
+              <rect x="18" y="5" width="12" height="7" rx="2" fill="#D5D2C8" stroke="#1F2421" stroke-width="2.3"/>
+              <line x1="17" y1="19" x2="31" y2="19" stroke="#1F2421" stroke-width="2.3" stroke-linecap="round"/>
+              <line x1="17" y1="26" x2="31" y2="26" stroke="#1F2421" stroke-width="2.3" stroke-linecap="round"/>
+              <line x1="17" y1="33" x2="26" y2="33" stroke="#1F2421" stroke-width="2.3" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="tile-title">Visit Summary</div>
+          <div class="tile-sub">For organized practitioner review</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Today's Holistic Routine</h2>
+          <button type="button" class="link-btn" onclick="openView('supplements')">+ Edit</button>
+        </div>
+        <div id="home-routine-list"></div>
+      </div>
+
+      <div class="footer-note">Screen Awake &bull; 100% Private On-Device</div>
+    </div>
+
+    <!-- DAILY CHECK-IN VIEW -->
+    <div id="view-checkin" class="view">
+      <div class="back-bar">
+        <button type="button" class="back-btn" onclick="openView('home')">&larr; Home</button>
+        <strong>Daily Check-In</strong>
+        <span style="width:60px;"></span>
+      </div>
+
+      <div class="card">
+        <div class="slider-group">
+          <div class="slider-label">
+            <span>Energy Level</span>
+            <span id="energy-val" style="color:var(--orange);">7 / 10</span>
+          </div>
+          <input type="range" id="energy-slider" min="1" max="10" value="7" oninput="document.getElementById('energy-val').textContent = this.value + ' / 10'" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <span>Sleep Quality</span>
+            <span id="sleep-val" style="color:var(--orange);">7 / 10</span>
+          </div>
+          <input type="range" id="sleep-slider" min="1" max="10" value="7" oninput="document.getElementById('sleep-val').textContent = this.value + ' / 10'" />
+        </div>
+
+        <div style="font-weight:700; font-size:0.92rem; margin-bottom:8px;">Today's Symptoms (Tap all that apply)</div>
+        <div class="chips" id="symptom-chips">
+          <div class="chip" onclick="toggleChip(this)">Hot Flashes</div>
+          <div class="chip" onclick="toggleChip(this)">Night Sweats</div>
+          <div class="chip" onclick="toggleChip(this)">Brain Fog</div>
+          <div class="chip" onclick="toggleChip(this)">Low Energy</div>
+          <div class="chip" onclick="toggleChip(this)">Mood Shift</div>
+          <div class="chip" onclick="toggleChip(this)">Joint Ache</div>
+          <div class="chip" onclick="toggleChip(this)">Feeling Great</div>
+        </div>
+
+        <button type="button" class="btn-secondary" id="voice-btn" onclick="startVoiceLog()">&#127908; Tap to Voice Log Notes</button>
+        <textarea id="checkin-notes" rows="3" placeholder="Or type quick notes about how you're feeling today..."></textarea>
+        <button type="button" class="btn-primary" onclick="saveCheckIn()">Save Today's Check-In</button>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:8px;">Recent Check-Ins</h3>
+        <div id="checkin-history"></div>
+      </div>
+    </div>
+
+    <!-- SUPPLEMENTS VIEW -->
+    <div id="view-supplements" class="view">
+      <div class="back-bar">
+        <button type="button" class="back-btn" onclick="openView('home')">&larr; Home</button>
+        <strong>My Supplements</strong>
+        <span style="width:60px;"></span>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:8px;">Daily Supplement Checklist</h3>
+        <div id="manage-routine-list"></div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:8px;">Add Supplement or Snap Bottle</h3>
+        <input type="text" id="new-supp-name" placeholder="e.g., Afternoon: CoQ10 100mg" />
+        <label class="btn-secondary" style="display:block; text-align:center;">
+          &#128247; Snap Supplement Bottle Photo
+          <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="handleBottlePhoto(this)" />
+        </label>
+        <div id="bottle-preview" style="margin-bottom:10px; text-align:center;"></div>
+        <button type="button" class="btn-primary" onclick="addSupplement()">Add to My Routine</button>
+      </div>
+    </div>
+
+    <!-- GENTLE SUPPORT VIEW -->
+    <div id="view-support" class="view">
+      <div class="back-bar">
+        <button type="button" class="back-btn" onclick="openView('home')">&larr; Home</button>
+        <strong>Gentle Support</strong>
+        <span style="width:60px;"></span>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:6px;">Your Pattern Snapshot</h3>
+        <p id="pattern-summary" style="font-size:0.92rem; line-height:1.45; color:var(--text); margin:0 0 12px;"></p>
+        <button type="button" class="btn-primary" onclick="generateGentleInsight()">Refresh Gentle Holistic Ideas</button>
+        <div id="gentle-ideas-box" style="font-size:0.9rem; line-height:1.45; background:#F9F8F4; padding:12px; border-radius:12px;"></div>
+      </div>
+    </div>
+
+    <!-- VISIT SUMMARY VIEW -->
+    <div id="view-summary" class="view">
+      <div class="back-bar">
+        <button type="button" class="back-btn" onclick="openView('home')">&larr; Home</button>
+        <strong>Visit Summary</strong>
+        <span style="width:60px;"></span>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:8px;">Practitioner Review Report</h3>
+        <pre id="visit-report-text" style="white-space:pre-wrap; font-family:inherit; font-size:0.88rem; background:#F9F8F4; padding:12px; border-radius:12px; border:1px solid var(--border);"></pre>
+        <button type="button" class="btn-primary" onclick="copyReport()">Copy Summary for My Doctor</button>
+      </div>
+    </div>
+
+    <!-- SETTINGS & BACKUP VIEW -->
+    <div id="view-settings" class="view">
+      <div class="back-bar">
+        <button type="button" class="back-btn" onclick="openView('home')">&larr; Home</button>
+        <strong>Settings &amp; Phone Backup</strong>
+        <span style="width:60px;"></span>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:6px;">Optional AI Helper Key</h3>
+        <p style="font-size:0.84rem; color:var(--muted); margin-top:0;">Saved privately on your phone only.</p>
+        <input type="password" id="api-key-input" placeholder="Paste Gemini API key (optional)" />
+        <button type="button" class="btn-primary" onclick="saveApiKey()">Save Key</button>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:6px;">Move to a New Phone</h3>
+        <p style="font-size:0.84rem; color:var(--muted); margin-top:0;">Download your private wellness log file anytime to restore on a new phone.</p>
+        <button type="button" class="btn-secondary" onclick="exportBackup()">Download Backup File (.json)</button>
+        <label class="btn-secondary" style="display:block; text-align:center;">
+          Restore From Backup File
+          <input type="file" accept=".json" style="display:none;" onchange="importBackup(this)" />
+        </label>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    var STORAGE_KEY = "leanne_wellness_data_v1";
+
+    function getDefaultData() {
+      return {
+        apiKey: "",
+        routines: [
+          { id: 1, label: "Morning: Vitamin D3 + Omega-3", checked: true },
+          { id: 2, label: "Evening: Magnesium Glycinate", checked: false }
+        ],
+        checkins: []
+      };
+    }
+
+    function loadData() {
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return getDefaultData();
+        var parsed = JSON.parse(raw);
+        if (!parsed.routines) parsed.routines = getDefaultData().routines;
+        if (!parsed.checkins) parsed.checkins = [];
+        return parsed;
+      } catch (e) {
+        return getDefaultData();
+      }
+    }
+
+    function saveData(data) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      var t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(function() { t.style.display = "none"; }, 2400);
+    }
+
+    function openView(name) {
+      var views = document.querySelectorAll(".view");
+      for (var i = 0; i < views.length; i++) {
+        views[i].classList.remove("active");
+      }
+      var target = document.getElementById("view-" + name);
+      if (target) target.classList.add("active");
+      window.scrollTo(0, 0);
+
+      if (name === "home") renderHomeRoutines();
+      if (name === "checkin") renderCheckInHistory();
+      if (name === "supplements") renderManageRoutines();
+      if (name === "support") renderSupportView();
+      if (name === "summary") renderSummaryView();
+      if (name === "settings") {
+        var d = loadData();
+        document.getElementById("api-key-input").value = d.apiKey || "";
+      }
+    }
+
+    function toggleRoutine(id) {
+      var data = loadData();
+      for (var i = 0; i < data.routines.length; i++) {
+        if (data.routines[i].id === id) {
+          data.routines[i].checked = !data.routines[i].checked;
+        }
+      }
+      saveData(data);
+      renderHomeRoutines();
+      renderManageRoutines();
+    }
+
+    function renderHomeRoutines() {
+      var data = loadData();
+      var container = document.getElementById("home-routine-list");
+      container.innerHTML = "";
+      for (var i = 0; i < data.routines.length; i++) {
+        var item = data.routines[i];
+        var row = document.createElement("div");
+        row.className = "routine-item";
+        row.setAttribute("onclick", "toggleRoutine(" + item.id + ")");
+        row.innerHTML =
+          '<div class="check-box ' + (item.checked ? "checked" : "") + '">' + (item.checked ? "&#10003;" : "") + '</div>' +
+          '<div class="routine-label ' + (item.checked ? "checked" : "") + '">' + escapeHtml(item.label) + '</div>';
+        container.appendChild(row);
+      }
+    }
+
+    function renderManageRoutines() {
+      var data = loadData();
+      var container = document.getElementById("manage-routine-list");
+      container.innerHTML = "";
+      for (var i = 0; i < data.routines.length; i++) {
+        var item = data.routines[i];
+        var row = document.createElement("div");
+        row.className = "routine-item";
+        row.style.justifyContent = "space-between";
+        row.innerHTML =
+          '<div style="display:flex;align-items:center;gap:12px;flex:1;" onclick="toggleRoutine(' + item.id + ')">' +
+            '<div class="check-box ' + (item.checked ? "checked" : "") + '">' + (item.checked ? "&#10003;" : "") + '</div>' +
+            '<div class="routine-label">' + escapeHtml(item.label) + '</div>' +
+          '</div>' +
+          '<button type="button" class="link-btn" style="color:#B03A2E;" onclick="deleteRoutine(' + item.id + ')">Remove</button>';
+        container.appendChild(row);
+      }
+    }
+
+    function addSupplement() {
+      var input = document.getElementById("new-supp-name");
+      var val = input.value.trim();
+      if (!val) {
+        showToast("Enter a supplement name first");
+        return;
+      }
+      var data = loadData();
+      data.routines.push({ id: Date.now(), label: val, checked: false });
+      saveData(data);
+      input.value = "";
+      document.getElementById("bottle-preview").innerHTML = "";
+      renderManageRoutines();
+      showToast("Added to your routine!");
+    }
+
+    function deleteRoutine(id) {
+      var data = loadData();
+      data.routines = data.routines.filter(function(r) { return r.id !== id; });
+      saveData(data);
+      renderManageRoutines();
+    }
+
+    function handleBottlePhoto(input) {
+      if (input.files && input.files[0]) {
+        var reader = new FileReader();
+        reader.onload = function(e) {
+          document.getElementById("bottle-preview").innerHTML =
+            '<img src="' + e.target.result + '" style="max-height:120px;border-radius:10px;border:1px solid #ddd;" />';
+        };
+        reader.readAsDataURL(input.files[0]);
+      }
+    }
+
+    function toggleChip(el) {
+      el.classList.toggle("selected");
+    }
+
+    function startVoiceLog() {
+      var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showToast("Voice typing not supported here—use keyboard mic");
+        return;
+      }
+      var rec = new SpeechRec();
+      rec.lang = "en-US";
+      var btn = document.getElementById("voice-btn");
+      btn.textContent = "Listening... Speak now";
+      rec.onresult = function(e) {
+        var transcript = e.results[0][0].transcript;
+        var box = document.getElementById("checkin-notes");
+        box.value = (box.value ? box.value + " " : "") + transcript;
+        btn.innerHTML = "&#127908; Tap to Voice Log Notes";
+      };
+      rec.onerror = function() {
+        btn.innerHTML = "&#127908; Tap to Voice Log Notes";
+        showToast("Could not hear audio—try again");
+      };
+      rec.start();
+    }
+
+    function saveCheckIn() {
+      var energy = document.getElementById("energy-slider").value;
+      var sleep = document.getElementById("sleep-slider").value;
+      var notes = document.getElementById("checkin-notes").value.trim();
+      var selected = [];
+      var chips = document.querySelectorAll("#symptom-chips .chip.selected");
+      for (var i = 0; i < chips.length; i++) {
+        selected.push(chips[i].textContent);
+        chips[i].classList.remove("selected");
+      }
+      var data = loadData();
+      data.checkins.unshift({
+        date: new Date().toLocaleDateString(),
+        energy: energy,
+        sleep: sleep,
+        symptoms: selected,
+        notes: notes
+      });
+      saveData(data);
+      document.getElementById("checkin-notes").value = "";
+      renderCheckInHistory();
+      showToast("Check-in saved privately!");
+    }
+
+    function renderCheckInHistory() {
+      var data = loadData();
+      var box = document.getElementById("checkin-history");
+      if (!data.checkins.length) {
+        box.innerHTML = '<div style="color:var(--muted);font-size:0.88rem;">No check-ins logged yet.</div>';
+        return;
+      }
+      box.innerHTML = "";
+      for (var i = 0; i < Math.min(data.checkins.length, 10); i++) {
+        var c = data.checkins[i];
+        var badges = (c.symptoms || []).map(function(s) {
+          return '<span class="badge">' + escapeHtml(s) + '</span>';
+        }).join("");
+        var div = document.createElement("div");
+        div.className = "log-entry";
+        div.innerHTML =
+          '<strong>' + escapeHtml(c.date) + '</strong> &bull; Energy: ' + c.energy + '/10 &bull; Sleep: ' + c.sleep + '/10<br/>' +
+          (badges ? '<div style="margin-top:4px;">' + badges + '</div>' : '') +
+          (c.notes ? '<div style="margin-top:4px;color:var(--muted);">"' + escapeHtml(c.notes) + '"</div>' : '');
+        box.appendChild(div);
+      }
+    }
+
+    function renderSupportView() {
+      var data = loadData();
+      var sum = document.getElementById("pattern-summary");
+      if (!data.checkins.length) {
+        sum.textContent = "Log your first Daily Check-In to see your energy, sleep, and symptom trends here.";
+      } else {
+        var avgE = 0, avgS = 0;
+        for (var i = 0; i < data.checkins.length; i++) {
+          avgE += Number(data.checkins[i].energy);
+          avgS += Number(data.checkins[i].sleep);
+        }
+        avgE = (avgE / data.checkins.length).toFixed(1);
+        avgS = (avgS / data.checkins.length).toFixed(1);
+        sum.textContent = "Across " + data.checkins.length + " logged days, your average energy is " + avgE + "/10 and average sleep quality is " + avgS + "/10.";
+      }
+      generateGentleInsight();
+    }
+
+    function generateGentleInsight() {
+      var tips = [
+        "• Keep a cool glass of water and a light layer nearby before bed to ease evening temperature shifts.",
+        "• Pair morning Vitamin D3 + Omega-3 with a protein-rich breakfast for steadier afternoon energy.",
+        "• Evening Magnesium Glycinate works best 45–60 minutes before sleep alongside dim lighting."
+      ];
+      document.getElementById("gentle-ideas-box").innerHTML = tips.join("<br/><br/>");
+    }
+
+    function renderSummaryView() {
+      var data = loadData();
+      var lines = [
+        "LEANNE'S WELLNESS SUMMARY",
+        "Generated: " + new Date().toLocaleDateString(),
+        "----------------------------------------",
+        "CURRENT DAILY ROUTINE:"
+      ];
+      for (var i = 0; i < data.routines.length; i++) {
+        lines.push("- " + data.routines[i].label);
+      }
+      lines.push("");
+      lines.push("RECENT CHECK-INS (" + data.checkins.length + " total):");
+      for (var j = 0; j < Math.min(data.checkins.length, 7); j++) {
+        var c = data.checkins[j];
+        lines.push(c.date + " | Energy: " + c.energy + "/10 | Sleep: " + c.sleep + "/10 | Symptoms: " + (c.symptoms.join(", ") || "None") + (c.notes ? " | Note: " + c.notes : ""));
+      }
+      document.getElementById("visit-report-text").textContent = lines.join("\n");
+    }
+
+    function copyReport() {
+      var text = document.getElementById("visit-report-text").textContent;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text);
+        showToast("Summary copied!");
+      }
+    }
+
+    function saveApiKey() {
+      var data = loadData();
+      data.apiKey = document.getElementById("api-key-input").value.trim();
+      saveData(data);
+      showToast("API key saved on this phone");
+    }
+
+    function exportBackup() {
+      var data = loadData();
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "leanne-wellness-backup.json";
+      a.click();
+    }
+
+    function importBackup(input) {
+      if (input.files && input.files[0]) {
+        var reader = new FileReader();
+        reader.onload = function(e) {
+          try {
+            var imported = JSON.parse(e.target.result);
+            saveData(imported);
+            renderHomeRoutines();
+            showToast("Backup restored!");
+          } catch (err) {
+            showToast("Invalid backup file");
+          }
+        };
+        reader.readAsText(input.files[0]);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, function(m) {
+        return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[m];
+      });
+    }
+
+    // Wake Lock to keep screen awake while open
+    if ("wakeLock" in navigator) {
+      navigator.wakeLock.request("screen").catch(function() {});
+    }
+
+    // Register service worker
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(function() {});
+    }
+
+    renderHomeRoutines();
+  </script>
+  <script src="coach.js"></script>
+</body>
+</html>
