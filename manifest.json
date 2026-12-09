@@ -1,14 +1,26 @@
 {
   "name": "Leanne's Wellness Helper",
-  "short_name": "Wellness Helper",
-  "description": "A simple, accessible daily wellness and health helper.",
+  "short_name": "Wellness",
+  "description": "Private daily wellness check-in, supplement routine tracker, and gentle pattern insights.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FF6B00",
-  "theme_color": "#FF6B00",
+  "background_color": "#F37021",
+  "theme_color": "#F37021",
   "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "./icon-512.svg",
       "sizes": "512x512",
