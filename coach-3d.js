@@ -35,7 +35,6 @@
   let phase = 0;
   let baseModelPos = { x: 0, y: 0, z: 0 };
 
-  // Pulled back so full body + raised arms fit comfortably with room to spare
   const CAM_PRESETS = {
     meet: { pos: { x: 0, y: 1.48, z: 1.55 }, look: { x: 0, y: 1.42, z: 0 } },
     full: { pos: { x: 0, y: 0.98, z: 3.45 }, look: { x: 0, y: 0.92, z: 0 } }
@@ -93,12 +92,13 @@
     return true;
   }
 
-  // Strictly keep ONLY quaternion rotation tracks so Mixamo centimeter bone positions never explode a 1.75m GLB!
+  // Delta-pose quaternion retargeting: applies relative motion delta (q0Inv * qFrame)
+  // onto the target GLB bone's native rest quaternion so limbs never fold or twist.
   function retargetClipToModel(clip, root) {
     if (!clip || !root) return null;
-    const boneNames = new Set();
+    const boneMap = new Map();
     root.traverse((obj) => {
-      if (obj.name) boneNames.add(obj.name);
+      if (obj.name) boneMap.set(obj.name, obj);
     });
 
     const tracks = [];
@@ -108,20 +108,44 @@
       const nodeName = track.name.slice(0, dotIdx);
       const prop = track.name.slice(dotIdx);
 
-      // Ignore all .position and .scale tracks (Mixamo FBX uses 100x cm units)
       if (prop !== '.quaternion') continue;
 
       const stripped = nodeName.replace(/^mixamorig:?/i, '');
-      let matchedName = null;
-      if (boneNames.has(nodeName)) matchedName = nodeName;
-      else if (boneNames.has(stripped)) matchedName = stripped;
-      else if (boneNames.has('mixamorig' + stripped)) matchedName = 'mixamorig' + stripped;
-      else if (boneNames.has('mixamorig:' + stripped)) matchedName = 'mixamorig:' + stripped;
+      let targetBone = null;
+      for (const candidate of [nodeName, stripped, 'mixamorig' + stripped, 'mixamorig:' + stripped]) {
+        if (boneMap.has(candidate)) {
+          targetBone = boneMap.get(candidate);
+          break;
+        }
+      }
+      if (!targetBone) continue;
 
-      if (!matchedName) continue;
+      const values = track.values;
+      if (values.length < 4) continue;
 
-      const cloned = track.clone();
-      cloned.name = matchedName + prop;
+      const q0 = new THREE.Quaternion(values[0], values[1], values[2], values[3]).normalize();
+      const q0Inv = q0.clone().invert();
+      const restQ = targetBone.quaternion.clone().normalize();
+      const qFrame = new THREE.Quaternion();
+      const qDelta = new THREE.Quaternion();
+      const qOut = new THREE.Quaternion();
+
+      const newValues = new Float32Array(values.length);
+      for (let i = 0; i < values.length; i += 4) {
+        qFrame.set(values[i], values[i + 1], values[i + 2], values[i + 3]).normalize();
+        qDelta.multiplyQuaternions(q0Inv, qFrame);
+        qOut.multiplyQuaternions(restQ, qDelta).normalize();
+        newValues[i] = qOut.x;
+        newValues[i + 1] = qOut.y;
+        newValues[i + 2] = qOut.z;
+        newValues[i + 3] = qOut.w;
+      }
+
+      const cloned = new THREE.QuaternionKeyframeTrack(
+        targetBone.name + '.quaternion',
+        track.times.slice(),
+        newValues
+      );
       tracks.push(cloned);
     }
 
