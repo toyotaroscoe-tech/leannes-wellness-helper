@@ -1,57 +1,47 @@
-var CACHE_NAME = "leanne-wellness-v3";
-var ASSETS = [
-  "./",
-  "./index.html",
-  "./manifest.json",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./icon-512.svg",
-  "./coach-avatar.png",
-  "./voice.js",
-  "./coach.js"
+const CACHE_NAME = 'leanne-wellness-v4';
+const ASSETS = [
+  './',
+  './index.html',
+  './coach.js',
+  './voice.js',
+  './coach-avatar.png',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-512.svg'
 ];
 
-self.addEventListener("install", function (e) {
-  self.skipWaiting();
-  e.waitUntil(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(ASSETS);
-    })
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
   );
 });
 
-self.addEventListener("activate", function (e) {
-  e.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(
-        keys.map(function (k) {
-          if (k !== CACHE_NAME) return caches.delete(k);
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.match(event.request).then((cached) => {
+      const networkFetch = fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
         })
-      );
-    }).then(function () {
-      return self.clients.claim();
-    })
-  );
-});
-
-self.addEventListener("fetch", function (e) {
-  if (e.request.method !== "GET") return;
-  if (e.request.url.indexOf("generativelanguage.googleapis.com") !== -1) return;
-
-  e.respondWith(
-    caches.match(e.request).then(function (cached) {
-      var fetchPromise = fetch(e.request).then(function (res) {
-        if (res && res.status === 200 && res.type === "basic") {
-          var copy = res.clone();
-          caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(e.request, copy);
-          });
-        }
-        return res;
-      }).catch(function () {
-        return cached;
-      });
-      return cached || fetchPromise;
+        .catch(() => cached);
+      return cached || networkFetch;
     })
   );
 });

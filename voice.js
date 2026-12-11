@@ -1,10 +1,12 @@
 // voice.js — Shared Hybrid Neural & Conversational Audio Module
-// Works offline via ranked local neural TTS and upgrades automatically when online with a Gemini API key.
+// Works offline via ranked local neural TTS (with Android Chrome voice-switching fixes)
+// and upgrades automatically when online with a Gemini API key.
 
 (function (global) {
   'use strict';
 
   const STORAGE_KEY_VOICE = 'family_app_voice_name';
+  const STORAGE_KEY_VOICE_URI = 'family_app_voice_uri';
   const STORAGE_KEY_GEMINI_VOICE = 'family_app_gemini_voice';
   const STORAGE_KEY_USE_GEMINI = 'family_app_use_gemini_voice';
   const STORAGE_KEY_RATE = 'family_app_voice_rate';
@@ -34,6 +36,7 @@
   let speakingStateListeners = new Set();
   let currentAudio = null;
   let speaking = false;
+  let speakGen = 0;
 
   function setSpeaking(state) {
     speaking = Boolean(state);
@@ -58,13 +61,52 @@
     return score;
   }
 
+  function formatVoiceLabel(v, idx) {
+    const rawName = (v.name || '').trim();
+    const lang = (v.lang || '').replace('_', '-');
+    // On Android, multiple Google voices share the exact same v.name ("Google US English")
+    // while having distinct voiceURI values (e.g. "en-us-x-sfg-local", "en-us-x-tpf-local").
+    const uri = (v.voiceURI || '').toLowerCase();
+    let tag = '';
+    const codeMatch = uri.match(/en-[a-z]{2}-x-([a-z0-9]+)/i);
+    if (codeMatch) {
+      const code = codeMatch[1].toUpperCase();
+      const friendlyCodes = {
+        SFG: 'Voice 1 (Warm)',
+        TPF: 'Voice 2 (Clear)',
+        IOL: 'Voice 3 (Deep)',
+        IOMG: 'Voice 4 (Bright)',
+        IOM: 'Voice 5 (Steady)',
+        SFH: 'Voice 6 (Soft)',
+        SFI: 'Voice 7 (Crisp)'
+      };
+      tag = friendlyCodes[code] || `Variant ${code}`;
+    } else if (/network/i.test(uri) || v.localService === false) {
+      tag = 'HD Network';
+    } else if (/local/i.test(uri)) {
+      tag = `Device #${idx + 1}`;
+    }
+
+    const base = rawName || `Voice ${idx + 1}`;
+    return tag && !base.includes(tag) ? `${base} — ${tag} (${lang})` : `${base} (${lang})`;
+  }
+
   function loadLocalVoices() {
     if (!('speechSynthesis' in global)) return [];
     const list = global.speechSynthesis.getVoices() || [];
     if (list.length) {
-      cachedVoices = list
-        .filter((v) => /^en/i.test(v.lang || '') || list.length < 6)
-        .sort((a, b) => scoreVoice(b) - scoreVoice(a));
+      const filtered = list.filter((v) => /^en/i.test(v.lang || '') || list.length < 6);
+      // Deduplicate only if both name AND voiceURI are identical
+      const seen = new Set();
+      const unique = [];
+      for (const v of filtered) {
+        const key = `${v.name}||${v.voiceURI}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          unique.push(v);
+        }
+      }
+      cachedVoices = unique.sort((a, b) => scoreVoice(b) - scoreVoice(a));
     }
     return cachedVoices;
   }
@@ -77,12 +119,21 @@
   }
 
   function getSelectedLocalVoice() {
-    const voices = cachedVoices.length ? cachedVoices : loadLocalVoices();
+    // Always query live getVoices() on Android Chrome so the SpeechSynthesisVoice object reference is fresh
+    const liveList = ('speechSynthesis' in global && global.speechSynthesis.getVoices()) || [];
+    const voices = liveList.length ? loadLocalVoices() : cachedVoices;
     if (!voices.length) return null;
+
+    const savedUri = localStorage.getItem(STORAGE_KEY_VOICE_URI);
     const savedName = localStorage.getItem(STORAGE_KEY_VOICE);
+
+    if (savedUri) {
+      const byUri = voices.find((v) => v.voiceURI === savedUri);
+      if (byUri) return byUri;
+    }
     if (savedName) {
-      const exact = voices.find((v) => v.name === savedName);
-      if (exact) return exact;
+      const byName = voices.find((v) => v.name === savedName);
+      if (byName) return byName;
     }
     return voices[0];
   }
@@ -104,6 +155,7 @@
   }
 
   function stop() {
+    speakGen++;
     if (currentAudio) {
       try {
         currentAudio.pause();
@@ -143,34 +195,47 @@
         return;
       }
 
+      const myGen = ++speakGen;
       const voice = getSelectedLocalVoice();
       const rate = Number(opts.rate || localStorage.getItem(STORAGE_KEY_RATE) || 0.96);
       const pitch = Number(opts.pitch || 1.02);
+
+      // Android Chrome workaround: cancel + resume + brief tick before speaking
+      // so the newly chosen voiceURI actually takes effect instead of sticking to the previous engine.
+      try {
+        global.speechSynthesis.cancel();
+        if (global.speechSynthesis.paused) {
+          global.speechSynthesis.resume();
+        }
+      } catch (_) {}
 
       setSpeaking(true);
       let index = 0;
 
       function nextSentence() {
-        if (!speaking || index >= sentences.length) {
-          setSpeaking(false);
+        if (myGen !== speakGen || !speaking || index >= sentences.length) {
+          if (myGen === speakGen) setSpeaking(false);
           resolve(true);
           return;
         }
         const utter = new SpeechSynthesisUtterance(sentences[index++]);
-        if (voice) utter.voice = voice;
+        if (voice) {
+          utter.voice = voice;
+          if (voice.lang) utter.lang = voice.lang;
+        }
         utter.rate = rate;
         utter.pitch = pitch;
         utter.onend = () => {
           setTimeout(nextSentence, 110);
         };
         utter.onerror = () => {
-          setSpeaking(false);
+          if (myGen === speakGen) setSpeaking(false);
           resolve(false);
         };
         global.speechSynthesis.speak(utter);
       }
 
-      nextSentence();
+      setTimeout(nextSentence, 60);
     });
   }
 
@@ -321,6 +386,7 @@
 
     function buildUI() {
       const voices = loadLocalVoices();
+      const savedUri = localStorage.getItem(STORAGE_KEY_VOICE_URI) || (voices[0]?.voiceURI || '');
       const savedLocal = localStorage.getItem(STORAGE_KEY_VOICE) || (voices[0]?.name || '');
       const savedGemini = localStorage.getItem(STORAGE_KEY_GEMINI_VOICE) || 'Aoede';
       const useGemini = localStorage.getItem(STORAGE_KEY_USE_GEMINI) !== 'false';
@@ -359,12 +425,14 @@
               ${
                 voices.length
                   ? voices
-                      .map(
-                        (v) =>
-                          `<option value="${v.name.replace(/"/g, '&quot;')}" ${
-                            v.name === savedLocal ? 'selected' : ''
-                          }>${v.name} (${v.lang})</option>`
-                      )
+                      .map((v, idx) => {
+                        const isSelected = savedUri
+                          ? v.voiceURI === savedUri
+                          : v.name === savedLocal;
+                        return `<option value="${encodeURIComponent(v.voiceURI || v.name)}" data-name="${v.name.replace(/"/g, '&quot;')}" data-uri="${(v.voiceURI || '').replace(/"/g, '&quot;')}" ${
+                          isSelected ? 'selected' : ''
+                        }>${formatVoiceLabel(v, idx)}</option>`;
+                      })
                       .join('')
                   : '<option value="">Default System Voice</option>'
               }
@@ -410,7 +478,13 @@
       }
       if (localSel) {
         localSel.onchange = () => {
-          localStorage.setItem(STORAGE_KEY_VOICE, localSel.value);
+          const opt = localSel.options[localSel.selectedIndex];
+          const vName = opt ? opt.getAttribute('data-name') || '' : '';
+          const vUri = opt ? opt.getAttribute('data-uri') || '' : '';
+          localStorage.setItem(STORAGE_KEY_VOICE, vName);
+          localStorage.setItem(STORAGE_KEY_VOICE_URI, vUri);
+          // Automatically preview the newly selected voice so you hear the change right away
+          speak(sampleText, opts);
         };
       }
       if (rateInp) {
@@ -429,7 +503,8 @@
 
     buildUI();
     if ('speechSynthesis' in global && !cachedVoices.length) {
-      setTimeout(buildUI, 400);
+      setTimeout(buildUI, 450);
+      setTimeout(buildUI, 1200);
     }
   }
 
