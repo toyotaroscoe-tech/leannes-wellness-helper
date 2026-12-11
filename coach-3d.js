@@ -92,9 +92,9 @@
     return true;
   }
 
-  // Delta-pose quaternion retargeting: applies relative motion delta (q0Inv * qFrame)
-  // onto the target GLB bone's native rest quaternion so limbs never fold or twist.
-  function retargetClipToModel(clip, root) {
+  // Filter out root/bone translation tracks so the 0.01-scaled Mixamo armature never shoots off-screen,
+  // and preserve exact matching bone names (e.g., mixamorig:LeftArm -> mixamorig:LeftArm).
+  function cleanMixamoClip(clip, root) {
     if (!clip || !root) return null;
     const boneMap = new Map();
     root.traverse((obj) => {
@@ -108,11 +108,12 @@
       const nodeName = track.name.slice(0, dotIdx);
       const prop = track.name.slice(dotIdx);
 
+      // Only keep quaternion rotation tracks to prevent 100x centimeter translation jumps
       if (prop !== '.quaternion') continue;
 
       const stripped = nodeName.replace(/^mixamorig:?/i, '');
       let targetBone = null;
-      for (const candidate of [nodeName, stripped, 'mixamorig' + stripped, 'mixamorig:' + stripped]) {
+      for (const candidate of [nodeName, 'mixamorig:' + stripped, 'mixamorig' + stripped, stripped]) {
         if (boneMap.has(candidate)) {
           targetBone = boneMap.get(candidate);
           break;
@@ -120,32 +121,8 @@
       }
       if (!targetBone) continue;
 
-      const values = track.values;
-      if (values.length < 4) continue;
-
-      const q0 = new THREE.Quaternion(values[0], values[1], values[2], values[3]).normalize();
-      const q0Inv = q0.clone().invert();
-      const restQ = targetBone.quaternion.clone().normalize();
-      const qFrame = new THREE.Quaternion();
-      const qDelta = new THREE.Quaternion();
-      const qOut = new THREE.Quaternion();
-
-      const newValues = new Float32Array(values.length);
-      for (let i = 0; i < values.length; i += 4) {
-        qFrame.set(values[i], values[i + 1], values[i + 2], values[i + 3]).normalize();
-        qDelta.multiplyQuaternions(q0Inv, qFrame);
-        qOut.multiplyQuaternions(restQ, qDelta).normalize();
-        newValues[i] = qOut.x;
-        newValues[i + 1] = qOut.y;
-        newValues[i + 2] = qOut.z;
-        newValues[i + 3] = qOut.w;
-      }
-
-      const cloned = new THREE.QuaternionKeyframeTrack(
-        targetBone.name + '.quaternion',
-        track.times.slice(),
-        newValues
-      );
+      const cloned = track.clone();
+      cloned.name = targetBone.name + '.quaternion';
       tracks.push(cloned);
     }
 
@@ -170,7 +147,7 @@
         (fbx) => {
           if (fbx.animations && fbx.animations.length) {
             const rawClip = fbx.animations[0];
-            const cleanClip = retargetClipToModel(rawClip, modelRoot);
+            const cleanClip = cleanMixamoClip(rawClip, modelRoot);
             if (!cleanClip) return;
             actions[key] = mixer.clipAction(cleanClip);
             if (!actions.idle && key === 'talking') {
@@ -234,64 +211,6 @@
     let targetRotZ = 0;
     let scaleYMult = 1 + Math.sin(phase) * 0.008;
 
-    switch (pendingState) {
-      case 'shoulder':
-      case 'wallpush':
-      case 'catcow':
-        targetPosY = baseModelPos.y + Math.abs(Math.sin(phase * 0.85)) * 0.045;
-        targetRotX = Math.sin(phase * 0.85) * 0.11;
-        scaleYMult = 1 + Math.abs(Math.sin(phase * 0.85)) * 0.035;
-        break;
-      case 'twist':
-      case 'circles':
-        targetRotY = Math.sin(phase * 0.9) * 0.34;
-        targetRotZ = Math.sin(phase * 0.9) * 0.04;
-        break;
-      case 'sidebend':
-        targetRotZ = Math.sin(phase * 0.85) * 0.18;
-        targetPosX = baseModelPos.x - Math.sin(phase * 0.85) * 0.05;
-        break;
-      case 'march':
-      case 'squat':
-        targetPosY = baseModelPos.y - Math.abs(Math.sin(phase * 1.1)) * 0.09;
-        targetPosX = baseModelPos.x + Math.sin(phase * 1.1) * 0.04;
-        targetRotX = Math.abs(Math.sin(phase * 1.1)) * 0.08;
-        scaleYMult = 1 - Math.abs(Math.sin(phase * 1.1)) * 0.045;
-        break;
-      case 'calfraise':
-        targetPosY = baseModelPos.y + Math.max(0, Math.sin(phase * 1.2)) * 0.075;
-        scaleYMult = 1 + Math.max(0, Math.sin(phase * 1.2)) * 0.02;
-        break;
-      case 'hiprelease':
-      case 'ragdoll':
-        targetRotX = 0.18 + Math.sin(phase * 0.7) * 0.06;
-        targetRotZ = Math.sin(phase * 0.6) * 0.07;
-        break;
-      case 'breathe':
-        targetPosY = baseModelPos.y + Math.sin(phase * 0.45) * 0.025;
-        scaleYMult = 1 + Math.sin(phase * 0.45) * 0.025;
-        targetRotX = Math.sin(phase * 0.45) * -0.04;
-        break;
-      case 'celebrate':
-        targetPosY = baseModelPos.y + Math.abs(Math.sin(phase * 2.2)) * 0.085;
-        targetRotZ = Math.sin(phase * 2.2) * 0.12;
-        targetRotY = Math.sin(phase * 1.1) * 0.22;
-        break;
-      case 'listening':
-        targetRotX = Math.max(0, Math.sin(phase * 1.8)) * 0.11;
-        targetRotY = 0.06;
-        break;
-      case 'talking':
-      default: {
-        const talkBoost = Math.max(currentMouth, pendingState === 'talking' ? 0.35 : 0);
-        targetPosY = baseModelPos.y + Math.abs(Math.sin(phase * 1.9)) * (0.012 + talkBoost * 0.025);
-        targetRotX = Math.sin(phase * 2.3) * (0.02 + talkBoost * 0.07);
-        targetRotY = Math.cos(phase * 1.1) * (0.04 + talkBoost * 0.12);
-        targetRotZ = Math.sin(phase * 1.4) * (talkBoost * 0.05);
-        break;
-      }
-    }
-
     const lerp = Math.min(1, dt * 8);
     modelRoot.position.x += (targetPosX - modelRoot.position.x) * lerp;
     modelRoot.position.y += (targetPosY - modelRoot.position.y) * lerp;
@@ -354,18 +273,18 @@
       }
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMappingExposure = 1.12;
       applyPixelRatio();
       renderer.setSize(w, h, false);
 
-      const hemi = new THREE.HemisphereLight(0xfffaf0, 0x3b4a36, 1.35);
+      const hemi = new THREE.HemisphereLight(0xfffaf0, 0x3b4a36, 1.45);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(0xfff4e4, 1.5);
+      const keyLight = new THREE.DirectionalLight(0xfff4e4, 1.6);
       keyLight.position.set(1.6, 2.6, 2.2);
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x8be028, 0.85);
+      const rimLight = new THREE.DirectionalLight(0x8be028, 0.9);
       rimLight.position.set(-1.8, 2.0, -1.6);
       scene.add(rimLight);
 
@@ -389,12 +308,27 @@
       return true;
     }
 
-    showStageStatus('Loading 3D Model...');
+    showStageStatus('Loading 3D Model (0%)...');
     return new Promise((resolve) => {
+      let settled = false;
+      const timeoutId = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          loadFailed = true;
+          showStageStatus('2D Studio Ready (3D timed out)');
+          if (typeof opts.onFallback === 'function') opts.onFallback();
+          resolve(false);
+        }
+      }, 15000);
+
       const loader = new GLTFLoader();
       loader.load(
         './coach-3d.glb',
         (gltf) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+
           modelRoot = gltf.scene;
           morphMeshes = [];
           hasSkinnedBones = false;
@@ -434,7 +368,7 @@
           if (gltf.animations && gltf.animations.length) {
             gltf.animations.forEach((clip, idx) => {
               const key = idx === 0 ? 'idle' : clip.name.toLowerCase();
-              const cleanEmbedded = retargetClipToModel(clip, modelRoot) || clip;
+              const cleanEmbedded = cleanMixamoClip(clip, modelRoot) || clip;
               actions[key] = mixer.clipAction(cleanEmbedded);
             });
             playAnimation('idle', 0.1);
@@ -446,8 +380,17 @@
           if (!rafId) animate();
           resolve(true);
         },
-        undefined,
+        (xhr) => {
+          if (settled) return;
+          if (xhr && xhr.total > 0) {
+            const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+            showStageStatus(`Loading 3D Model (${pct}%)...`);
+          }
+        },
         (err) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
           console.error('[Coach3D] Failed to load coach-3d.glb:', err);
           loadFailed = true;
           showStageStatus('2D Studio Ready (GLB load error)');
