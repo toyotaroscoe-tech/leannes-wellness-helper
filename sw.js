@@ -1,29 +1,57 @@
-const CACHE_NAME = 'leanne-wellness-v7';
-const ASSETS = ['./', './index.html', './manifest.json', './coach.js'];
+var CACHE_NAME = "leanne-wellness-v3";
+var ASSETS = [
+  "./",
+  "./index.html",
+  "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-512.svg",
+  "./coach-avatar.png",
+  "./voice.js",
+  "./coach.js"
+];
 
-self.addEventListener('install', (event) => {
+self.addEventListener("install", function (e) {
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
+  e.waitUntil(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return cache.addAll(ASSETS);
+    })
   );
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+self.addEventListener("activate", function (e) {
+  e.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(
+        keys.map(function (k) {
+          if (k !== CACHE_NAME) return caches.delete(k);
+        })
+      );
+    }).then(function () {
+      return self.clients.claim();
+    })
   );
 });
 
-self.addEventListener('fetch', (event) => {
-  event.respondWith(
-    fetch(event.request)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+self.addEventListener("fetch", function (e) {
+  if (e.request.method !== "GET") return;
+  if (e.request.url.indexOf("generativelanguage.googleapis.com") !== -1) return;
+
+  e.respondWith(
+    caches.match(e.request).then(function (cached) {
+      var fetchPromise = fetch(e.request).then(function (res) {
+        if (res && res.status === 200 && res.type === "basic") {
+          var copy = res.clone();
+          caches.open(CACHE_NAME).then(function (cache) {
+            cache.put(e.request, copy);
+          });
+        }
         return res;
-      })
-      .catch(() => caches.match(event.request))
+      }).catch(function () {
+        return cached;
+      });
+      return cached || fetchPromise;
+    })
   );
 });

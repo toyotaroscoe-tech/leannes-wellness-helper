@@ -1,6 +1,7 @@
 /* 💪 Gentle Coach add-on for Leanne's Wellness Helper
    Self-contained: injects its own scoped CSS (.gc- prefix) and DOM.
    Reads the Gemini key from localStorage "leanne_wellness_data_v1" -> apiKey.
+   Integrates window.FamilyVoice (voice.js) & coach-avatar.png with graceful fallback.
    Coach progress is stored separately in "leanne_coach_v1" (never touches app data). */
 (function () {
   "use strict";
@@ -23,7 +24,7 @@
         { name: "Breathe Out · 6", cue: "Let the air flow out slowly through your mouth, like cooling soup.", secs: 6, breath: "out" },
         { name: "Box Breathing", cue: "Continue on your own: in 4, hold 4, out 6. Follow the circle.", secs: 60, breath: "cycle" },
         { name: "Hand on Heart", cue: "Place a hand on your heart. Notice one thing you're grateful for today.", secs: 20 },
-        { name: "Return", cue: "Wiggle your fingers and toes. Open your eyes when ready. Well done. 💛", secs: 10 }
+        { name: "Return", cue: "Wiggle your fingers and toes. Open your eyes when ready. Well done.", secs: 10 }
       ]
     },
     {
@@ -31,13 +32,13 @@
       sub: "Chair-friendly, wakes up the joints", color: "#F37021",
       steps: [
         { name: "Tall & Easy", cue: "Sit near the front of a sturdy chair. Lengthen your spine and take 3 easy breaths.", secs: 20 },
-        { name: "Neck Nods", cue: "Slowly nod 'yes', then gently turn side to side 'no'. Small and comfortable.", secs: 30 },
+        { name: "Neck Nods", cue: "Slowly nod yes, then gently turn side to side no. Small and comfortable.", secs: 30 },
         { name: "Shoulder Rolls", cue: "Roll your shoulders up, back, and down. Big slow circles.", secs: 30 },
         { name: "Wrist & Finger Waves", cue: "Circle your wrists, then open and close your hands like starlight.", secs: 25 },
         { name: "Seated Side Reach", cue: "Reach your right arm up and over to the left, then switch. Breathe into the stretch.", secs: 40 },
         { name: "Ankle Pumps", cue: "Point and flex your feet, then circle your ankles both directions.", secs: 30 },
         { name: "Marching in Place", cue: "Lift one knee, then the other, at a gentle seated march.", secs: 30 },
-        { name: "Smile & Stretch", cue: "Reach both arms overhead, take a big breath, and let it go with a smile. 🌞", secs: 15 }
+        { name: "Smile & Stretch", cue: "Reach both arms overhead, take a big breath, and let it go with a smile.", secs: 15 }
       ]
     },
     {
@@ -50,14 +51,20 @@
         { name: "Hip Hinge Stretch", cue: "Walk your feet back and hinge forward with a long flat back. Feel the stretch along your spine.", secs: 30 },
         { name: "Heel Raises", cue: "Hold the counter, rise up onto your toes, and lower slowly.", secs: 30 },
         { name: "Side Leg Lifts", cue: "Hold on with one hand and lift a leg out to the side. Switch halfway.", secs: 40 },
-        { name: "Tall Tree Finish", cue: "Stand tall, crown of the head reaching up. Three slow breaths. You did it! 🌳", secs: 20 }
+        { name: "Tall Tree Finish", cue: "Stand tall, crown of the head reaching up. Three slow breaths. You did it!", secs: 20 }
       ]
     }
   ];
 
   var AI_CHIPS = ["Stiff Back & Shoulders", "Easy Balance", "Bedtime Calm", "Achy Knees & Hips", "Low Energy Boost", "Hot & Restless", "Stress Melt", "Desk Neck Relief"];
 
-  var ENCOURAGE = ["Beautiful work, Leanne! 💛", "Your body thanks you. 🌿", "Gentle and strong — that's you. 💪", "Another kind thing you did for yourself today. ✨", "Proud of you. Rest and enjoy the calm. 🌸"];
+  var ENCOURAGE = [
+    "Beautiful work, Leanne! 💛",
+    "Your body thanks you. 🌿",
+    "Gentle and strong — that's you. 💪",
+    "Another kind thing you did for yourself today. ✨",
+    "Proud of you. Rest and enjoy the calm. 🌸"
+  ];
 
   /* ---------- Storage ---------- */
   function getApiKey() {
@@ -83,16 +90,20 @@
 
   /* ---------- CSS ---------- */
   var css = `
-  .gc-fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:900;display:flex;align-items:center;gap:8px;padding:15px 20px;border:3px solid #fff;border-radius:40px;background:linear-gradient(135deg,#F37021,#D95B10);color:#fff;font:800 1.05rem/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 0 0 4px #78BE20,0 8px 22px rgba(0,0,0,.28);cursor:pointer;-webkit-tap-highlight-color:transparent;animation:gc-pulse 3s ease-in-out infinite}
+  .gc-fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:900;display:flex;align-items:center;gap:10px;padding:10px 18px 10px 10px;border:3px solid #fff;border-radius:40px;background:linear-gradient(135deg,#F37021,#D95B10);color:#fff;font:800 1.02rem/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 0 0 4px #78BE20,0 8px 22px rgba(0,0,0,.28);cursor:pointer;-webkit-tap-highlight-color:transparent;animation:gc-pulse 3s ease-in-out infinite}
   .gc-fab:active{transform:scale(.95)}
+  .gc-fab-av{width:38px;height:38px;border-radius:50%;overflow:hidden;border:2px solid #fff;background:#78BE20;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .gc-fab-av img{width:100%;height:100%;object-fit:cover;display:block}
   @keyframes gc-pulse{0%,100%{box-shadow:0 0 0 4px #78BE20,0 8px 22px rgba(0,0,0,.28)}50%{box-shadow:0 0 0 8px rgba(120,190,32,.45),0 8px 22px rgba(0,0,0,.28)}}
   .gc-overlay{position:fixed;inset:0;z-index:1000;background:rgba(31,36,33,.55);display:none;align-items:flex-end;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1F2421}
   .gc-overlay.gc-open{display:flex}
   .gc-sheet{width:100%;max-width:520px;height:94vh;height:94dvh;background:#F6F5F0;border-radius:24px 24px 0 0;display:flex;flex-direction:column;overflow:hidden;animation:gc-up .28s ease-out}
   @keyframes gc-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
-  .gc-head{background:#F37021;color:#fff;padding:16px 18px 12px;border-bottom:5px solid #78BE20;position:relative}
-  .gc-head h2{margin:0;font-size:1.35rem;font-weight:800}
-  .gc-head p{margin:4px 0 0;font-size:.84rem;opacity:.95}
+  .gc-head{background:#F37021;color:#fff;padding:14px 54px 12px 16px;border-bottom:5px solid #78BE20;position:relative;display:flex;align-items:center;gap:12px}
+  .gc-head-av{width:54px;height:54px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 0 0 3px #78BE20;background:#78BE20;display:flex;align-items:center;justify-content:center;font-size:1.7rem;flex-shrink:0}
+  .gc-head-av img{width:100%;height:100%;object-fit:cover;display:block}
+  .gc-head h2{margin:0;font-size:1.3rem;font-weight:800}
+  .gc-head p{margin:3px 0 0;font-size:.83rem;opacity:.96;line-height:1.3}
   .gc-x{position:absolute;top:12px;right:12px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,.25);color:#fff;font-size:1.3rem;font-weight:700;cursor:pointer}
   .gc-tabs{display:flex;gap:6px;padding:10px 12px 0;background:#F6F5F0}
   .gc-tab{flex:1;padding:12px 6px;border:2px solid #E5E3DC;border-bottom:none;border-radius:14px 14px 0 0;background:#fff;font-weight:800;font-size:.92rem;color:#666B68;cursor:pointer}
@@ -129,30 +140,43 @@
   .gc-plan li b{color:#D95B10}
   .gc-spin{display:inline-block;width:18px;height:18px;border:3px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:gc-rot .8s linear infinite;vertical-align:-3px;margin-right:8px}
   @keyframes gc-rot{to{transform:rotate(360deg)}}
-  /* Player */
+  /* Player + Animated Coach Avatar */
   .gc-player{position:absolute;inset:0;background:#F6F5F0;display:none;flex-direction:column;z-index:5}
   .gc-player.gc-open{display:flex}
-  .gc-ptop{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:#fff;border-bottom:1px solid #E5E3DC}
+  .gc-ptop{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#fff;border-bottom:1px solid #E5E3DC}
   .gc-ptop b{font-size:1rem;text-align:center;flex:1;padding:0 8px}
   .gc-pback{border:1px solid #E5E3DC;background:#fff;border-radius:12px;padding:8px 12px;font-weight:700;cursor:pointer;font-size:.9rem;color:#1F2421}
   .gc-bar{height:8px;background:#E5E3DC}
   .gc-barfill{height:100%;background:linear-gradient(90deg,#78BE20,#F37021);width:0;transition:width .4s}
-  .gc-pmain{flex:1;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:16px 20px;text-align:center}
-  .gc-stepno{font-size:.85rem;font-weight:800;color:#666B68;letter-spacing:.06em;text-transform:uppercase}
-  .gc-stepname{font-size:1.7rem;font-weight:800;margin:6px 0 10px;line-height:1.2}
-  .gc-ring{position:relative;width:min(62vw,240px);height:min(62vw,240px);margin:6px 0 14px}
+  .gc-pmain{flex:1;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:12px 20px;text-align:center}
+  .gc-coach-stage{position:relative;display:flex;flex-direction:column;align-items:center;margin:2px 0 8px}
+  .gc-coach-ring{width:96px;height:96px;border-radius:50%;padding:4px;background:linear-gradient(135deg,#F37021,#78BE20);box-shadow:0 6px 18px rgba(243,112,33,.28);transition:transform .3s ease,box-shadow .3s ease}
+  .gc-coach-ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;border:3px solid #fff;background:#FFF6F0}
+  .gc-coach-ring.gc-speaking{animation:gc-talk .75s ease-in-out infinite alternate;box-shadow:0 0 0 8px rgba(120,190,32,.35),0 8px 22px rgba(243,112,33,.4)}
+  @keyframes gc-talk{from{transform:scale(1)}to{transform:scale(1.07)}}
+  .gc-coach-badge{margin-top:-10px;background:#fff;border:2px solid #78BE20;color:#46780C;font-size:.74rem;font-weight:800;padding:3px 10px;border-radius:20px;box-shadow:0 2px 6px rgba(0,0,0,.08);display:flex;align-items:center;gap:5px}
+  .gc-wave{display:inline-flex;gap:2px;align-items:flex-end;height:10px}
+  .gc-wave i{display:block;width:3px;height:4px;background:#F37021;border-radius:2px}
+  .gc-coach-ring.gc-speaking + .gc-coach-badge .gc-wave i{animation:gc-eq .55s ease-in-out infinite alternate}
+  .gc-coach-ring.gc-speaking + .gc-coach-badge .gc-wave i:nth-child(2){animation-delay:.18s}
+  .gc-coach-ring.gc-speaking + .gc-coach-badge .gc-wave i:nth-child(3){animation-delay:.36s}
+  @keyframes gc-eq{from{height:3px}to{height:10px}}
+  .gc-stepno{font-size:.82rem;font-weight:800;color:#666B68;letter-spacing:.06em;text-transform:uppercase}
+  .gc-stepname{font-size:1.55rem;font-weight:800;margin:4px 0 8px;line-height:1.2}
+  .gc-ring{position:relative;width:min(54vw,210px);height:min(54vw,210px);margin:4px 0 12px}
   .gc-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
   .gc-ringtxt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-  .gc-time{font-size:3.6rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
-  .gc-breathlbl{font-size:1rem;font-weight:800;color:#46780C;margin-top:6px;min-height:1.2em}
+  .gc-time{font-size:3.2rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+  .gc-breathlbl{font-size:.95rem;font-weight:800;color:#46780C;margin-top:4px;min-height:1.2em}
   .gc-orb{position:absolute;inset:18%;border-radius:50%;background:radial-gradient(circle,rgba(120,190,32,.35),rgba(120,190,32,0));transform:scale(.6);transition:transform 4s ease-in-out}
-  .gc-cue{font-size:1.2rem;line-height:1.5;max-width:420px;margin:0 0 10px}
-  .gc-nextup{font-size:.88rem;color:#666B68}
-  .gc-ctrls{display:flex;gap:10px;padding:14px 16px calc(16px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #E5E3DC}
-  .gc-ctrls button{flex:1;padding:18px 8px;border-radius:18px;font-weight:800;font-size:1.08rem;cursor:pointer;border:none}
+  .gc-cue{font-size:1.15rem;line-height:1.48;max-width:420px;margin:0 0 8px}
+  .gc-replay-btn{border:1.5px solid #E5E3DC;background:#fff;color:#D95B10;font-weight:800;font-size:.82rem;padding:6px 14px;border-radius:20px;cursor:pointer;margin-bottom:8px}
+  .gc-nextup{font-size:.86rem;color:#666B68}
+  .gc-ctrls{display:flex;gap:10px;padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #E5E3DC}
+  .gc-ctrls button{flex:1;padding:17px 8px;border-radius:18px;font-weight:800;font-size:1.05rem;cursor:pointer;border:none}
   .gc-pause{background:#F37021;color:#fff}
   .gc-next{background:#78BE20;color:#fff}
-  .gc-prev{flex:0 0 64px!important;background:#fff;border:2px solid #E5E3DC!important;color:#1F2421}
+  .gc-prev{flex:0 0 60px!important;background:#fff;border:2px solid #E5E3DC!important;color:#1F2421}
   .gc-done{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex:1;padding:24px}
   .gc-done .gc-big{font-size:4.5rem;animation:gc-pop .6s ease-out}
   @keyframes gc-pop{0%{transform:scale(.2)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
@@ -161,9 +185,15 @@
   .gc-mood.gc-sel{border-color:#78BE20;background:#EEF7E1;transform:scale(1.1)}
   .gc-conf{position:fixed;top:-10px;width:10px;height:14px;z-index:1100;pointer-events:none;animation:gc-fall linear forwards}
   @keyframes gc-fall{to{transform:translateY(105vh) rotate(720deg);opacity:.8}}
-  .gc-toggle{display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #E5E3DC;border-radius:14px;padding:10px 14px;margin-bottom:12px;font-weight:700;font-size:.9rem}
+  .gc-toggle{display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #E5E3DC;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-weight:700;font-size:.92rem}
   .gc-toggle input{width:22px;height:22px;accent-color:#78BE20}
-  @media (prefers-reduced-motion:reduce){.gc-fab,.gc-orb,.gc-sheet{animation:none!important;transition:none!important}}
+  .gc-voice-box{background:#fff;border:1px solid #E5E3DC;border-radius:14px;padding:12px 14px;margin-bottom:12px}
+  .gc-voice-box label{display:block;font-weight:800;font-size:.88rem;margin-bottom:6px;color:#1F2421}
+  .gc-voice-row{display:flex;gap:8px;align-items:center}
+  .gc-voice-sel{flex:1;padding:10px;border:2px solid #E5E3DC;border-radius:12px;font:inherit;font-size:.9rem;background:#F6F5F0;color:#1F2421}
+  .gc-voice-test{padding:10px 14px;border:none;border-radius:12px;background:#F37021;color:#fff;font-weight:800;font-size:.88rem;cursor:pointer;white-space:nowrap}
+  .gc-picker-mount{margin-bottom:12px}
+  @media (prefers-reduced-motion:reduce){.gc-fab,.gc-orb,.gc-sheet,.gc-coach-ring,.gc-wave i{animation:none!important;transition:none!important}}
   `;
   var styleEl = document.createElement("style");
   styleEl.id = "gentle-coach-styles";
@@ -176,7 +206,11 @@
   function fmt(s) { s = Math.max(0, Math.ceil(s)); var m = Math.floor(s / 60); return m ? m + ":" + ("0" + (s % 60)).slice(-2) : String(s); }
   function totalMins(r) { var t = 0; r.steps.forEach(function (s) { t += s.secs; }); return Math.max(1, Math.round(t / 60)); }
 
-  /* ---------- Audio (Web Audio chime, no files) ---------- */
+  function avatarMarkup(cls, fallbackEmoji) {
+    return '<div class="' + cls + '"><img src="coach-avatar.png" alt="Gentle Coach" onerror="this.style.display=\'none\';this.parentNode.textContent=\'' + (fallbackEmoji || "💪") + '\'"></div>';
+  }
+
+  /* ---------- Audio & Voice (Bridged to window.FamilyVoice from voice.js) ---------- */
   var actx = null;
   function audio() {
     if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
@@ -184,7 +218,8 @@
     return actx;
   }
   function chime(kind) {
-    var c = audio(); if (!c || !prefs().sound) return;
+    if (!prefs().sound) return;
+    var c = audio(); if (!c) return;
     var now = c.currentTime;
     var notes = kind === "done" ? [523.25, 659.25, 783.99, 1046.5] : kind === "tick" ? [880] : [659.25, 987.77];
     notes.forEach(function (f, i) {
@@ -201,28 +236,77 @@
     });
     if (navigator.vibrate && kind !== "tick") navigator.vibrate(kind === "done" ? [80, 60, 80, 60, 160] : 60);
   }
-  function speak(text) {
-    if (!prefs().voice || !("speechSynthesis" in window)) return;
-    try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(text); u.rate = 0.9; u.pitch = 1.05; speechSynthesis.speak(u); } catch (e) {}
+
+  function setSpeakingUI(isSpeaking) {
+    var ring = $("#gc-coach-ring", player);
+    var lbl = $("#gc-coach-status", player);
+    if (ring) ring.classList.toggle("gc-speaking", !!isSpeaking);
+    if (lbl) lbl.textContent = isSpeaking ? "Speaking…" : "With you";
   }
-  function prefs() { var c = loadCoach(); return { sound: c.sound !== false, voice: !!c.voice }; }
+
+  if (window.FamilyVoice && typeof window.FamilyVoice.onSpeakingChange === "function") {
+    window.FamilyVoice.onSpeakingChange(function (isSpeaking) {
+      setSpeakingUI(isSpeaking);
+    });
+  }
+
+  function stopSpeaking() {
+    setSpeakingUI(false);
+    if (window.FamilyVoice && typeof window.FamilyVoice.stop === "function") {
+      try { window.FamilyVoice.stop(); } catch (e) {}
+    }
+    if ("speechSynthesis" in window) {
+      try { speechSynthesis.cancel(); } catch (e) {}
+    }
+  }
+
+  function speak(text, force) {
+    if (!force && !prefs().voice) return;
+    if (window.FamilyVoice && typeof window.FamilyVoice.speak === "function") {
+      try {
+        window.FamilyVoice.speak(text, { apiKey: getApiKey() });
+        return;
+      } catch (e) {}
+    }
+    if (!("speechSynthesis" in window)) { setSpeakingUI(false); return; }
+    try {
+      setSpeakingUI(true);
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      var c = loadCoach();
+      if (c.voiceURI) {
+        var found = speechSynthesis.getVoices().filter(function (v) { return v.voiceURI === c.voiceURI; })[0];
+        if (found) u.voice = found;
+      }
+      u.rate = 0.92; u.pitch = 1.04;
+      u.onend = function () { setSpeakingUI(false); };
+      u.onerror = function () { setSpeakingUI(false); };
+      speechSynthesis.speak(u);
+    } catch (e) { setSpeakingUI(false); }
+  }
+
+  function prefs() { var c = loadCoach(); return { sound: c.sound !== false, voice: c.voice !== false }; }
 
   /* ---------- Wake lock while a routine runs ---------- */
   var wl = null;
   function lockOn() { if ("wakeLock" in navigator) navigator.wakeLock.request("screen").then(function (l) { wl = l; }).catch(function () {}); }
-  function lockOff() { /* keep app's own lock behavior; just release ours */ if (wl) { wl.release().catch(function () {}); wl = null; } }
+  function lockOff() { if (wl) { wl.release().catch(function () {}); wl = null; } }
 
   /* ---------- DOM ---------- */
   var fab = document.createElement("button");
   fab.type = "button"; fab.className = "gc-fab"; fab.setAttribute("aria-label", "Open Gentle Coach");
-  fab.innerHTML = "<span style='font-size:1.35rem'>💪</span> Gentle Coach";
+  fab.innerHTML = avatarMarkup("gc-fab-av", "💪") + "<span>Gentle Coach</span>";
   document.body.appendChild(fab);
 
   var ov = document.createElement("div");
   ov.className = "gc-overlay"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
   ov.innerHTML =
     '<div class="gc-sheet" style="position:relative">' +
-      '<div class="gc-head"><h2>💪 Gentle Coach</h2><p id="gc-greet"></p><button type="button" class="gc-x" aria-label="Close">✕</button></div>' +
+      '<div class="gc-head">' +
+        avatarMarkup("gc-head-av", "💪") +
+        '<div><h2>Gentle Coach</h2><p id="gc-greet"></p></div>' +
+        '<button type="button" class="gc-x" aria-label="Close">✕</button>' +
+      '</div>' +
       '<div class="gc-tabs"><button type="button" class="gc-tab gc-on" data-tab="routines">🌿 Routines</button><button type="button" class="gc-tab" data-tab="ai">✨ AI Trainer</button></div>' +
       '<div class="gc-body" id="gc-body"></div>' +
       '<div class="gc-player" id="gc-player"></div>' +
@@ -241,6 +325,7 @@
   function openCoach() { greet(); ov.classList.add("gc-open"); document.body.style.overflow = "hidden"; render(); audio(); }
   function closeCoach() {
     if (run) stopRun();
+    stopSpeaking();
     ov.classList.remove("gc-open"); document.body.style.overflow = "";
   }
   fab.addEventListener("click", openCoach);
@@ -264,8 +349,24 @@
       (isSaved ? '<button type="button" class="gc-del" data-del="' + i + '">Remove</button>' : '<div class="gc-go">▶</div>') +
     "</div>";
   }
+
+  function populateFallbackVoiceList() {
+    var sel = $("#gc-voice-sel", body);
+    if (!sel) return;
+    var c = loadCoach();
+    var voices = ("speechSynthesis" in window) ? speechSynthesis.getVoices().filter(function (v) { return /^en/i.test(v.lang); }) : [];
+    if (!voices.length) {
+      sel.innerHTML = '<option value="">Default Gentle Voice</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">Auto (Best Available)</option>' + voices.map(function (v) {
+      return '<option value="' + esc(v.voiceURI) + '"' + (c.voiceURI === v.voiceURI ? " selected" : "") + '>' + esc(v.name) + '</option>';
+    }).join("");
+  }
+
   function renderRoutines() {
     var c = loadCoach(), p = prefs(), s = streak();
+    var hasFamilyVoice = window.FamilyVoice && typeof window.FamilyVoice.renderPicker === "function";
     var html =
       '<div class="gc-stats">' +
         '<div class="gc-stat"><b>' + s + (s ? " 🔥" : "") + "</b><span>day streak</span></div>" +
@@ -277,20 +378,51 @@
     if (c.saved.length) {
       html += '<div class="gc-sec">⭐ My Saved Routines</div>' + c.saved.map(function (r, i) { return routineCard(r, i, true); }).join("");
     }
-    html += '<div class="gc-sec">Settings</div>' +
+    html += '<div class="gc-sec">Coach Sound & Voice</div>' +
       '<label class="gc-toggle">🔔 Soft chime between steps<input type="checkbox" id="gc-snd"' + (p.sound ? " checked" : "") + "></label>" +
-      '<label class="gc-toggle">🗣️ Read steps aloud<input type="checkbox" id="gc-voice"' + (p.voice ? " checked" : "") + "></label>" +
-      '<div class="gc-note">Move slowly and only within comfort. If anything hurts, feels dizzy, or doesn\'t feel right — stop and rest. 💛</div>';
+      '<label class="gc-toggle">🗣️ Read steps aloud<input type="checkbox" id="gc-voice"' + (p.voice ? " checked" : "") + "></label>";
+
+    if (hasFamilyVoice) {
+      html += '<div id="gc-fv-picker" class="gc-picker-mount"></div>';
+    } else {
+      html += '<div class="gc-voice-box">' +
+        '<label for="gc-voice-sel">🎙️ Coach Voice Style</label>' +
+        '<div class="gc-voice-row">' +
+          '<select id="gc-voice-sel" class="gc-voice-sel"><option value="">Loading voices…</option></select>' +
+          '<button type="button" class="gc-voice-test" id="gc-voice-test">▶ Test</button>' +
+        '</div>' +
+      '</div>';
+    }
+
+    html += '<div class="gc-note">Move slowly and only within comfort. If anything hurts, feels dizzy, or doesn\'t feel right — stop and rest. 💛</div>';
     body.innerHTML = html;
+
+    if (hasFamilyVoice) {
+      window.FamilyVoice.renderPicker($("#gc-fv-picker", body), {
+        apiKey: getApiKey(),
+        sampleText: "Hi Leanne! Take a nice slow breath. You're doing wonderful today."
+      });
+    } else {
+      populateFallbackVoiceList();
+      if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = populateFallbackVoiceList;
+      $("#gc-voice-sel", body).addEventListener("change", function () {
+        var c2 = loadCoach(); c2.voiceURI = this.value; saveCoach(c2);
+      });
+      $("#gc-voice-test", body).addEventListener("click", function () {
+        chime("step");
+        speak("Hi Leanne, take a nice slow breath. You're doing wonderful today.", true);
+      });
+    }
+
     body.querySelectorAll("[data-rid]").forEach(function (el) { el.addEventListener("click", function () { startRun(ROUTINES[+el.getAttribute("data-rid")]); }); });
     body.querySelectorAll("[data-saved]").forEach(function (el) { el.addEventListener("click", function (e) { if (e.target.hasAttribute("data-del")) return; startRun(loadCoach().saved[+el.getAttribute("data-saved")]); }); });
     body.querySelectorAll("[data-del]").forEach(function (b) { b.addEventListener("click", function (e) { e.stopPropagation(); if (!confirm("Remove this saved routine?")) return; var c2 = loadCoach(); c2.saved.splice(+b.getAttribute("data-del"), 1); saveCoach(c2); renderRoutines(); }); });
     $("#gc-snd", body).addEventListener("change", function () { var c2 = loadCoach(); c2.sound = this.checked; saveCoach(c2); if (this.checked) chime("step"); });
-    $("#gc-voice", body).addEventListener("change", function () { var c2 = loadCoach(); c2.voice = this.checked; saveCoach(c2); if (this.checked) speak("I'll read each step to you."); });
+    $("#gc-voice", body).addEventListener("change", function () { var c2 = loadCoach(); c2.voice = this.checked; saveCoach(c2); if (this.checked) speak("Hi Leanne! I'll guide you through each step.", true); else stopSpeaking(); });
   }
 
   /* ---------- Player ---------- */
-  var run = null; // {r, i, left, paused, timer, last}
+  var run = null;
   var CIRC = 2 * Math.PI * 88;
 
   function startRun(r) {
@@ -304,7 +436,7 @@
   function stopRun() {
     if (run && run.timer) cancelAnimationFrame(run.timer);
     run = null; player.classList.remove("gc-open"); player.innerHTML = ""; lockOff();
-    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    stopSpeaking();
   }
   function drawStep(announce) {
     var r = run.r, st = r.steps[run.i], nx = r.steps[run.i + 1];
@@ -312,6 +444,10 @@
       '<div class="gc-ptop"><button type="button" class="gc-pback" id="gc-quit">✕ End</button><b>' + (r.emoji || "") + " " + esc(r.title) + '</b><span style="width:62px"></span></div>' +
       '<div class="gc-bar"><div class="gc-barfill" id="gc-bar"></div></div>' +
       '<div class="gc-pmain">' +
+        '<div class="gc-coach-stage">' +
+          '<div class="gc-coach-ring" id="gc-coach-ring"><img src="coach-avatar.png" alt="Gentle Coach" onerror="this.style.display=\'none\'"></div>' +
+          '<div class="gc-coach-badge"><span class="gc-wave"><i></i><i></i><i></i></span><span id="gc-coach-status">With you</span></div>' +
+        '</div>' +
         '<div class="gc-stepno">Step ' + (run.i + 1) + " of " + r.steps.length + "</div>" +
         '<div class="gc-stepname">' + esc(st.name) + "</div>" +
         '<div class="gc-ring"><div class="gc-orb" id="gc-orb"></div>' +
@@ -320,6 +456,7 @@
           '<div class="gc-ringtxt"><div class="gc-time" id="gc-time">' + fmt(run.left) + '</div><div class="gc-breathlbl" id="gc-blbl"></div></div>' +
         "</div>" +
         '<p class="gc-cue">' + esc(st.cue) + "</p>" +
+        '<button type="button" class="gc-replay-btn" id="gc-replay-cue">🔊 Hear Step Again</button>' +
         '<div class="gc-nextup">' + (nx ? "Next: " + esc(nx.name) : "Last step — almost there! 🌟") + "</div>" +
       "</div>" +
       '<div class="gc-ctrls"><button type="button" class="gc-prev" id="gc-prev" aria-label="Previous step">⟲</button>' +
@@ -329,6 +466,7 @@
     $("#gc-pause", player).onclick = togglePause;
     $("#gc-next", player).onclick = function () { nextStep(); };
     $("#gc-prev", player).onclick = function () { if (run.i > 0) { run.i--; run.left = run.r.steps[run.i].secs; drawStep(true); } else { run.left = st.secs; drawStep(false); } };
+    $("#gc-replay-cue", player).onclick = function () { speak(st.name + ". " + st.cue, true); };
     $("#gc-bar", player).style.width = (run.i / r.steps.length * 100) + "%";
     if (announce) speak(st.name + ". " + st.cue);
     updateVisuals();
@@ -336,8 +474,9 @@
   function togglePause() {
     run.paused = !run.paused;
     $("#gc-pause", player).textContent = run.paused ? "▶ Resume" : "⏸ Pause";
-    if (run.paused && "speechSynthesis" in window) speechSynthesis.pause();
-    if (!run.paused && "speechSynthesis" in window) speechSynthesis.resume();
+    if (run.paused) {
+      stopSpeaking();
+    }
   }
   function nextStep() {
     if (!run) return;

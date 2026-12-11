@@ -294,6 +294,29 @@
       border-radius: 10px;
       margin-right: 4px;
     }
+    .insight-pill {
+      display: inline-block;
+      background: #FFF0E6;
+      color: var(--orange-dark);
+      font-weight: 700;
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 12px;
+      margin: 0 6px 6px 0;
+    }
+    .insight-item {
+      padding: 10px 12px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--green);
+      border-radius: 12px;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+    .insight-item:last-child {
+      margin-bottom: 0;
+    }
     .toast {
       position: fixed;
       bottom: 18px;
@@ -314,7 +337,7 @@
 
   <div class="header">
     <h1>Leanne's<br/>Wellness Helper</h1>
-<p style="margin: 6px 0 0 0; font-family: Georgia, 'Times New Roman', serif; font-size: 0.9rem; font-style: italic; font-weight: 500; letter-spacing:                0.03em; color: rgba(255, 255, 255, 0.95); text-align: center;">
+<p style="margin: 6px 0 0 0; font-family: Georgia, 'Times New Roman', serif; font-size: 0.9rem; font-style: italic; font-weight: 500; letter-spacing: 0.03em; color: rgba(255, 255, 255, 0.95); text-align: center;">
 &#10084; One More Chance &#10084;
 </p>
 
@@ -476,8 +499,9 @@
 
       <div class="card">
         <h3 class="card-title" style="margin-bottom:6px;">Your Pattern Snapshot</h3>
-        <p id="pattern-summary" style="font-size:0.92rem; line-height:1.45; color:var(--text); margin:0 0 12px;"></p>
-        <button type="button" class="btn-primary" onclick="generateGentleInsight()">Refresh Gentle Holistic Ideas</button>
+        <p id="pattern-summary" style="font-size:0.92rem; line-height:1.45; color:var(--text); margin:0 0 8px;"></p>
+        <div id="pattern-pills" style="margin-bottom:10px;"></div>
+        <button type="button" class="btn-primary" onclick="generateGentleInsight(true)">Refresh Gentle Holistic Ideas</button>
         <div id="gentle-ideas-box" style="font-size:0.9rem; line-height:1.45; background:#F9F8F4; padding:12px; border-radius:12px;"></div>
       </div>
     </div>
@@ -742,35 +766,179 @@
       }
     }
 
+    /* ---------- Smart Offline Pattern Insights Engine ---------- */
+    var SYMPTOM_TIPS = {
+      "Hot Flashes": [
+        "Keep a cool glass of water and a breathable layer nearby to ease sudden warmth waves.",
+        "Try 60 seconds of slow nasal breathing (4 seconds in, 6 seconds out) when a warm flush starts."
+      ],
+      "Night Sweats": [
+        "Cool the bedroom slightly before sleep and keep extra cotton pillowcases within reach.",
+        "Pair your evening Magnesium Glycinate with a caffeine-free herbal wind-down 60 minutes before bed."
+      ],
+      "Brain Fog": [
+        "Front-load your top 1–2 priorities in the morning alongside hydration and a protein-rich breakfast.",
+        "Take a 2-minute Gentle Coach wake-up stretch to boost fresh circulation when focus dips."
+      ],
+      "Low Energy": [
+        "Pair morning Vitamin D3 + Omega-3 with protein and healthy fats for steadier afternoon stamina.",
+        "A gentle 3-minute seated or counter-top stretch often lifts mid-day sluggishness without draining reserves."
+      ],
+      "Mood Shift": [
+        "Give yourself extra grace on tender days—step outside for 5 minutes of natural daylight and fresh air.",
+        "A short hand-on-heart breathing pause can soften tension and steady your nervous system."
+      ],
+      "Joint Ache": [
+        "Warmth and gentle range-of-motion circles (ankles, wrists, shoulders) help lubricate stiff joints.",
+        "Consistent hydration and daily Omega-3 intake support comfortable movement over time."
+      ],
+      "Feeling Great": [
+        "Notice what helped today—good rest, steady hydration, or movement—so you can repeat what works!",
+        "Enjoy the steady energy and keep pacing yourself gently so tomorrow feels just as good."
+      ]
+    };
+
+    var GENERAL_TIPS = [
+      "Keep a cool glass of water and a light layer nearby before bed to ease evening temperature shifts.",
+      "Pair morning Vitamin D3 + Omega-3 with a protein-rich breakfast for steadier afternoon energy.",
+      "Evening Magnesium Glycinate works best 45–60 minutes before sleep alongside dim lighting.",
+      "Short 2-to-5 minute movement breaks with Gentle Coach keep joints supple without fatigue.",
+      "A steady bedtime wind-down routine helps anchor deeper, more restorative sleep."
+    ];
+
+    var insightRotation = 0;
+
+    function analyzePatterns(data) {
+      var list = data.checkins || [];
+      if (!list.length) return null;
+
+      var recent = list.slice(0, 14);
+      var sumE = 0, sumS = 0;
+      var symptomCounts = {};
+      var goodSleepEnergy = [], lowSleepEnergy = [];
+
+      for (var i = 0; i < recent.length; i++) {
+        var c = recent[i];
+        var e = Number(c.energy) || 0;
+        var s = Number(c.sleep) || 0;
+        sumE += e;
+        sumS += s;
+        if (s >= 7) goodSleepEnergy.push(e);
+        else lowSleepEnergy.push(e);
+
+        var syms = c.symptoms || [];
+        for (var j = 0; j < syms.length; j++) {
+          symptomCounts[syms[j]] = (symptomCounts[syms[j]] || 0) + 1;
+        }
+      }
+
+      var avgE = (sumE / recent.length).toFixed(1);
+      var avgS = (sumS / recent.length).toFixed(1);
+
+      var topSymptoms = Object.keys(symptomCounts).sort(function(a, b) {
+        return symptomCounts[b] - symptomCounts[a];
+      });
+
+      var trendNote = "";
+      if (recent.length >= 4) {
+        var half = Math.floor(recent.length / 2);
+        var newerE = 0, olderE = 0;
+        for (var k = 0; k < half; k++) newerE += Number(recent[k].energy) || 0;
+        for (var m = half; m < half * 2; m++) olderE += Number(recent[m].energy) || 0;
+        var diff = (newerE / half) - (olderE / half);
+        if (diff >= 0.8) trendNote = "Your recent energy is trending upward compared to earlier days.";
+        else if (diff <= -0.8) trendNote = "Your energy has dipped slightly over your last few logs—extra rest is welcome.";
+      }
+
+      var sleepLink = "";
+      if (goodSleepEnergy.length && lowSleepEnergy.length) {
+        var avgGood = goodSleepEnergy.reduce(function(a, b) { return a + b; }, 0) / goodSleepEnergy.length;
+        var avgLow = lowSleepEnergy.reduce(function(a, b) { return a + b; }, 0) / lowSleepEnergy.length;
+        if (avgGood - avgLow >= 1.0) {
+          sleepLink = "On nights you sleep 7/10 or better, your energy averages " + avgGood.toFixed(1) + "/10 (vs. " + avgLow.toFixed(1) + "/10 after lighter sleep).";
+        }
+      }
+
+      return {
+        count: recent.length,
+        total: list.length,
+        avgE: avgE,
+        avgS: avgS,
+        symptomCounts: symptomCounts,
+        topSymptoms: topSymptoms,
+        trendNote: trendNote,
+        sleepLink: sleepLink
+      };
+    }
+
     function renderSupportView() {
       var data = loadData();
       var sum = document.getElementById("pattern-summary");
-      if (!data.checkins.length) {
-        sum.textContent = "Log your first Daily Check-In to see your energy, sleep, and symptom trends here.";
+      var pills = document.getElementById("pattern-pills");
+      var stats = analyzePatterns(data);
+
+      if (!stats) {
+        sum.textContent = "Log your first Daily Check-In to unlock personalized energy, sleep, and symptom pattern insights here—100% offline.";
+        pills.innerHTML = "";
       } else {
-        var avgE = 0, avgS = 0;
-        for (var i = 0; i < data.checkins.length; i++) {
-          avgE += Number(data.checkins[i].energy);
-          avgS += Number(data.checkins[i].sleep);
+        var text = "Across your last " + stats.count + " check-in" + (stats.count === 1 ? "" : "s") +
+          ", your average energy is " + stats.avgE + "/10 and average sleep quality is " + stats.avgS + "/10.";
+        if (stats.trendNote) text += " " + stats.trendNote;
+        sum.textContent = text;
+
+        var pillHtml = "";
+        for (var i = 0; i < Math.min(stats.topSymptoms.length, 4); i++) {
+          var sym = stats.topSymptoms[i];
+          pillHtml += '<span class="insight-pill">' + escapeHtml(sym) + " (" + stats.symptomCounts[sym] + "x)</span>";
         }
-        avgE = (avgE / data.checkins.length).toFixed(1);
-        avgS = (avgS / data.checkins.length).toFixed(1);
-        sum.textContent = "Across " + data.checkins.length + " logged days, your average energy is " + avgE + "/10 and average sleep quality is " + avgS + "/10.";
+        pills.innerHTML = pillHtml;
       }
-      generateGentleInsight();
+      generateGentleInsight(false);
     }
 
-    function generateGentleInsight() {
-      var tips = [
-        "• Keep a cool glass of water and a light layer nearby before bed to ease evening temperature shifts.",
-        "• Pair morning Vitamin D3 + Omega-3 with a protein-rich breakfast for steadier afternoon energy.",
-        "• Evening Magnesium Glycinate works best 45–60 minutes before sleep alongside dim lighting."
-      ];
-      document.getElementById("gentle-ideas-box").innerHTML = tips.join("<br/><br/>");
+    function generateGentleInsight(advance) {
+      if (advance) insightRotation++;
+      var data = loadData();
+      var stats = analyzePatterns(data);
+      var ideas = [];
+
+      if (stats) {
+        if (stats.sleepLink) {
+          ideas.push("<strong>Sleep &amp; Energy Link:</strong> " + escapeHtml(stats.sleepLink));
+        }
+        for (var i = 0; i < Math.min(stats.topSymptoms.length, 2); i++) {
+          var sym = stats.topSymptoms[i];
+          var pool = SYMPTOM_TIPS[sym];
+          if (pool && pool.length) {
+            var pick = pool[insightRotation % pool.length];
+            ideas.push("<strong>For " + escapeHtml(sym) + ":</strong> " + escapeHtml(pick));
+          }
+        }
+        if (Number(stats.avgS) < 6.5) {
+          ideas.push("<strong>Evening Wind-Down:</strong> Since sleep has averaged " + stats.avgS + "/10 recently, try the 2-Minute Calm Breathing in Gentle Coach before lights out.");
+        }
+        if (Number(stats.avgE) < 6.0) {
+          ideas.push("<strong>Gentle Pacing:</strong> With energy averaging " + stats.avgE + "/10, favor short 3-to-5 minute chair or counter stretches instead of pushing through fatigue.");
+        }
+      }
+
+      var idx = 0;
+      while (ideas.length < 3 && idx < GENERAL_TIPS.length) {
+        var tip = GENERAL_TIPS[(insightRotation + idx) % GENERAL_TIPS.length];
+        ideas.push(escapeHtml(tip));
+        idx++;
+      }
+
+      document.getElementById("gentle-ideas-box").innerHTML = ideas.slice(0, 4).map(function(item) {
+        return '<div class="insight-item">' + item + '</div>';
+      }).join("");
+
+      if (advance) showToast("Refreshed gentle ideas!");
     }
 
     function renderSummaryView() {
       var data = loadData();
+      var stats = analyzePatterns(data);
       var lines = [
         "LEANNE'S WELLNESS SUMMARY",
         "Generated: " + new Date().toLocaleDateString(),
@@ -779,6 +947,18 @@
       ];
       for (var i = 0; i < data.routines.length; i++) {
         lines.push("- " + data.routines[i].label);
+      }
+      if (stats) {
+        lines.push("");
+        lines.push("PATTERN OVERVIEW (Last " + stats.count + " check-ins):");
+        lines.push("- Average Energy: " + stats.avgE + "/10 | Average Sleep: " + stats.avgS + "/10");
+        if (stats.topSymptoms.length) {
+          var topStr = stats.topSymptoms.slice(0, 4).map(function(s) {
+            return s + " (" + stats.symptomCounts[s] + "x)";
+          }).join(", ");
+          lines.push("- Most Noted: " + topStr);
+        }
+        if (stats.sleepLink) lines.push("- " + stats.sleepLink);
       }
       lines.push("");
       lines.push("RECENT CHECK-INS (" + data.checkins.length + " total):");
@@ -849,6 +1029,7 @@
 
     renderHomeRoutines();
   </script>
+  <script src="voice.js"></script>
   <script src="coach.js"></script>
 </body>
 </html>
