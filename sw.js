@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leanne-wellness-v12';
+const CACHE_NAME = 'leanne-wellness-v13';
 const ASSETS = [
   './',
   './index.html',
@@ -43,6 +43,25 @@ self.addEventListener('fetch', (event) => {
   const isLocal = url.origin === self.location.origin;
   const isThreeCdn = url.origin === 'https://esm.sh' && url.pathname.includes('three@0.160.0');
   if (!isLocal && !isThreeCdn) return;
+
+  // Big, rarely-changing assets: pure cache-first. The old stale-while-revalidate path re-downloaded
+  // the 2 MB .glb and the .fbx clips on every launch. Bump CACHE_NAME to ship a new model.
+  const isHeavy = /\.(glb|fbx|png|svg)$/i.test(url.pathname);
+  if (isHeavy) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cached) => {

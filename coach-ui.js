@@ -7,6 +7,11 @@
   let is3dView = false;
   let stageMounted = false;
   let voiceHooked = false;
+  let lastStepKey = '';
+
+  function esc(str) {
+    return String(str == null ? '' : str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
+  }
 
   function injectStyles() {
     if (document.getElementById('coach-ui-styles')) return;
@@ -16,7 +21,7 @@
       #coach-fab {
         position: fixed;
         right: 18px;
-        bottom: 18px;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
         z-index: 9000;
         display: flex;
         align-items: center;
@@ -56,6 +61,7 @@
         width: 100%;
         max-width: 540px;
         max-height: 92vh;
+        max-height: 92dvh;
         background: #F6F5F0;
         border-radius: 24px 24px 0 0;
         display: flex;
@@ -99,8 +105,10 @@
         cursor: pointer;
       }
       .coach-body {
-        padding: 14px 16px 24px;
+        padding: 14px 16px calc(24px + env(safe-area-inset-bottom, 0px));
         overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
         flex: 1;
       }
       #coach-drawer.tv-mode .coach-body {
@@ -112,8 +120,9 @@
       #coach-stage-wrap {
         position: relative;
         width: 100%;
-        height: 260px;
+        height: clamp(240px, 40vh, 340px);
         background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EAE6DC 100%);
+        transition: box-shadow 0.25s ease, border-color 0.25s ease;
         border-radius: 18px;
         border: 1px solid #E0DDD4;
         overflow: hidden;
@@ -122,6 +131,64 @@
       #coach-drawer.tv-mode #coach-stage-wrap {
         height: calc(100vh - 95px);
         margin-bottom: 0;
+      }
+      html.coach-speaking #coach-stage-wrap {
+        border-color: #78BE20;
+        box-shadow: 0 0 0 3px rgba(120, 190, 32, 0.28), 0 6px 22px rgba(120, 190, 32, 0.22);
+      }
+      #coach-stage-hud {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        z-index: 6;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(31, 36, 33, 0.78);
+        color: #FFFFFF;
+        border-radius: 14px;
+        padding: 8px 12px;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        pointer-events: none;
+      }
+      #coach-stage-hud .hud-name {
+        font-weight: 800;
+        font-size: 0.86rem;
+        line-height: 1.2;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #coach-stage-hud .hud-step {
+        font-size: 0.7rem;
+        opacity: 0.8;
+        font-weight: 600;
+      }
+      #coach-stage-hud .hud-time {
+        font-weight: 800;
+        font-size: 1.35rem;
+        color: #A6E04F;
+        font-variant-numeric: tabular-nums;
+      }
+      #coach-stage-hud .hud-bar {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 3px;
+        height: 3px;
+        border-radius: 3px;
+        background: rgba(255,255,255,0.18);
+        overflow: hidden;
+      }
+      #coach-stage-hud .hud-bar i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: #78BE20;
+        transition: width 0.9s linear;
       }
       #coach-2d-stage {
         position: absolute;
@@ -292,13 +359,9 @@
   }
 
   function hookVoiceLevel() {
-    if (voiceHooked || !window.FamilyVoice) return;
+    if (voiceHooked || !window.FamilyVoice || typeof window.FamilyVoice.onAudioLevel !== 'function') return;
     voiceHooked = true;
-    const prevCallback = window.FamilyVoice.onAudioLevel;
-    window.FamilyVoice.onAudioLevel = function (level) {
-      if (typeof prevCallback === 'function') {
-        try { prevCallback(level); } catch (e) {}
-      }
+    window.FamilyVoice.onAudioLevel(function (level) {
       const ring = document.getElementById('coach-2d-ring');
       const status = document.getElementById('coach-2d-status');
       if (!ring || is3dView) return;
@@ -314,7 +377,7 @@
         ring.style.boxShadow = '0 8px 24px rgba(120, 190, 32, 0.25)';
         if (status) status.textContent = '2D Studio • Ready';
       }
-    };
+    });
   }
 
   function renderVoiceAndKeyPanel(wrap) {
@@ -335,6 +398,7 @@
       saveBtn.addEventListener('click', () => {
         const val = (document.getElementById('coach-drawer-apikey')?.value || '').trim();
         localStorage.setItem('gemini_api_key', val);
+        localStorage.setItem('family_app_use_gemini_voice', 'true');
         try {
           const raw = localStorage.getItem('leanne_wellness_data_v1');
           if (raw) {
@@ -344,7 +408,7 @@
           }
         } catch (e) {}
         saveBtn.textContent = 'Saved!';
-        setTimeout(() => { saveBtn.textContent = 'Save'; }, 1500);
+        setTimeout(() => { renderVoiceAndKeyPanel(wrap); }, 500);
       });
     }
 
@@ -398,6 +462,14 @@
                 <div id="coach-2d-status">2D Studio &bull; Ready</div>
               </div>
               <div id="coach-3d-canvas-host"></div>
+              <div id="coach-stage-hud" aria-live="polite">
+                <div style="min-width:0;">
+                  <div class="hud-step" id="coach-hud-step"></div>
+                  <div class="hud-name" id="coach-hud-name"></div>
+                </div>
+                <div class="hud-time" id="coach-hud-time">0:00</div>
+                <div class="hud-bar"><i id="coach-hud-bar"></i></div>
+              </div>
             </div>
             <div id="coach-voice-picker-wrap" style="display:none; margin-bottom:12px;"></div>
           </div>
@@ -511,10 +583,10 @@
     const routines = coachApi.getAllRoutines();
     listEl.innerHTML = routines.map((r) => {
       const mins = Math.max(1, Math.round(r.steps.reduce((s, x) => s + (Number(x.duration) || 40), 0) / 60));
-      return `<button type="button" class="coach-routine-btn" data-routine-id="${r.id}">
+      return `<button type="button" class="coach-routine-btn" data-routine-id="${esc(r.id)}">
         <div>
-          <div style="font-weight:700; font-size:0.92rem; color:#1F2421;">${r.title}</div>
-          <div style="font-size:0.78rem; color:#666B68;">${r.category} &bull; ~${mins} min</div>
+          <div style="font-weight:700; font-size:0.92rem; color:#1F2421;">${esc(r.title)}</div>
+          <div style="font-size:0.78rem; color:#666B68;">${esc(r.category)} &bull; ~${mins} min</div>
         </div>
         <span style="color:#F37021; font-weight:800;">Start &rarr;</span>
       </button>`;
@@ -578,6 +650,7 @@
         return;
       }
       is3dView = true;
+      if (window.Coach3D && window.Coach3D.resume) window.Coach3D.resume();
       if (stage2d) stage2d.style.display = 'none';
       if (camStrip) camStrip.style.display = 'flex';
       if (toggleBtn) toggleBtn.textContent = '2D Portrait';
@@ -590,6 +663,7 @@
       if (stage2d) stage2d.style.display = 'flex';
       if (camStrip) camStrip.style.display = 'none';
       if (toggleBtn) toggleBtn.textContent = '3D Demo View';
+      if (window.Coach3D && window.Coach3D.pause) window.Coach3D.pause();
     }
   }
 
@@ -603,6 +677,7 @@
     isOpen = true;
     if (is3dView) {
       setTimeout(() => set3dMode(true), 60);
+      if (window.Coach3D && window.Coach3D.resume) window.Coach3D.resume();
     }
   }
 
@@ -610,6 +685,7 @@
     const backdrop = document.getElementById('coach-drawer-backdrop');
     if (backdrop) backdrop.classList.remove('open');
     isOpen = false;
+    if (window.Coach3D && window.Coach3D.pause) window.Coach3D.pause();
   }
 
   function toggleTvView() {
@@ -635,6 +711,28 @@
     }
     if (micBtn) {
       micBtn.style.background = info.isListening ? '#78BE20' : '#F37021';
+    }
+
+    const hud = document.getElementById('coach-stage-hud');
+    if (hud) {
+      if (info.routine && info.step) {
+        const total = Number(info.step.duration) || 40;
+        hud.style.display = 'flex';
+        document.getElementById('coach-hud-step').textContent = `Step ${info.stepIndex + 1} of ${info.totalSteps}`;
+        document.getElementById('coach-hud-name').textContent = info.step.name;
+        document.getElementById('coach-hud-time').textContent =
+          `${Math.floor(info.secondsLeft / 60)}:${String(info.secondsLeft % 60).padStart(2, '0')}`;
+        const bar = document.getElementById('coach-hud-bar');
+        if (bar) bar.style.width = `${Math.max(0, Math.min(100, ((total - info.secondsLeft) / total) * 100))}%`;
+        const key = `${info.routine.id}:${info.stepIndex}`;
+        if (key !== lastStepKey) {
+          lastStepKey = key;
+          try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+        }
+      } else {
+        hud.style.display = 'none';
+        lastStepKey = '';
+      }
     }
 
     if (!activeCard || !routinesCard) return;
