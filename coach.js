@@ -1,679 +1,1261 @@
-/* 💪 Gentle Coach add-on for Leanne's Wellness Helper
-   Self-contained: injects its own scoped CSS (.gc- prefix) and DOM.
-   Reads the Gemini key from localStorage "leanne_wellness_data_v1" -> apiKey.
-   Integrates window.FamilyVoice (voice.js) & coach-avatar.png with graceful fallback.
-   Coach progress is stored separately in "leanne_coach_v1" (never touches app data). */
+// coach.js — Gentle Coach & Movement Add-on for Leanne's Wellness Helper
+// Features:
+// 1. Live Talking Avatar (blinking, gentle breathing motion, real-time lip-sync mouth movement + equalizer)
+// 2. Animated Exercise Demonstrations (step-by-step moving SVG coach figure for every movement)
+// 3. TV Workout Mode (full-screen split-view layout built for casting to a living room TV)
+// 4. Hybrid Voice Integration via window.FamilyVoice (with offline fallback)
+
 (function () {
-  "use strict";
-  if (window.__gentleCoachLoaded) return;
-  window.__gentleCoachLoaded = true;
+  'use strict';
 
-  var APP_KEY = "leanne_wellness_data_v1";
-  var COACH_KEY = "leanne_coach_v1";
-  var MODEL = "gemini-2.5-flash";
-
-  /* ---------- Built-in routines ---------- */
-  var ROUTINES = [
+  const ROUTINES = [
     {
-      id: "calm", emoji: "🌬️", title: "2-Minute Calm Breathing",
-      sub: "Slow the breath, settle the body", color: "#78BE20",
+      id: 'morning-wake',
+      title: 'Morning Gentle Wake-Up',
+      duration: '4 min',
+      category: 'Mobility',
+      tag: 'Low Impact • Seated or Standing',
+      summary: 'Ease morning stiffness with slow neck rolls, shoulder openers, and deep ribcage breathing.',
       steps: [
-        { name: "Settle In", cue: "Sit comfortably, feet flat. Rest your hands on your lap and soften your shoulders.", secs: 15 },
-        { name: "Breathe In · 4", cue: "Breathe in slowly through your nose for a count of four. Let your belly rise.", secs: 4, breath: "in" },
-        { name: "Hold Gently · 4", cue: "Pause softly at the top. No strain.", secs: 4, breath: "hold" },
-        { name: "Breathe Out · 6", cue: "Let the air flow out slowly through your mouth, like cooling soup.", secs: 6, breath: "out" },
-        { name: "Box Breathing", cue: "Continue on your own: in 4, hold 4, out 6. Follow the circle.", secs: 60, breath: "cycle" },
-        { name: "Hand on Heart", cue: "Place a hand on your heart. Notice one thing you're grateful for today.", secs: 20 },
-        { name: "Return", cue: "Wiggle your fingers and toes. Open your eyes when ready. Well done.", secs: 10 }
+        {
+          name: 'Deep Ribcage Breath',
+          seconds: 40,
+          anim: 'breathe',
+          cue: 'Sit or stand tall with soft shoulders. Inhale slowly through your nose for 4 seconds, feeling your ribs expand wide, then sigh out gently.',
+          posture: 'Hands resting lightly on lower ribs • Shoulders relaxed down'
+        },
+        {
+          name: 'Slow Neck Tilts',
+          seconds: 45,
+          anim: 'neck',
+          cue: 'Gently tilt your right ear toward your right shoulder and hold for a slow breath. Roll chin across chest to the left side. Never force the range.',
+          posture: 'Keep jaw unclenched • Move at 50% speed'
+        },
+        {
+          name: 'Shoulder Rolls & Chest Open',
+          seconds: 50,
+          anim: 'shoulder',
+          cue: 'Roll both shoulders up, back, and down five times. Then clasp your hands behind your back or rest them on your hips to open your collarbone.',
+          posture: 'Heart lifted • Belly gently supported'
+        },
+        {
+          name: 'Gentle Spine Twist',
+          seconds: 50,
+          anim: 'twist',
+          cue: 'Place your right hand on your left knee or hip, sit tall, and rotate gently to the left for two slow breaths. Switch sides smoothly.',
+          posture: 'Hips facing forward • Twist from mid-back'
+        },
+        {
+          name: 'Ankle & Wrist Circles',
+          seconds: 45,
+          anim: 'circles',
+          cue: 'Circle both wrists and one ankle slowly in each direction to wake up circulation before you start your day.',
+          posture: 'Hold a chair or counter for balance if standing'
+        }
       ]
     },
     {
-      id: "wake", emoji: "☀️", title: "Gentle Seated Wake-Up",
-      sub: "Chair-friendly, wakes up the joints", color: "#F37021",
+      id: 'afternoon-reset',
+      title: 'Afternoon Energy & Posture Reset',
+      duration: '5 min',
+      category: 'Energy',
+      tag: 'Joint-Friendly • No Floor Work',
+      summary: 'Shake off midday fatigue and screen tension without draining your battery.',
       steps: [
-        { name: "Tall & Easy", cue: "Sit near the front of a sturdy chair. Lengthen your spine and take 3 easy breaths.", secs: 20 },
-        { name: "Neck Nods", cue: "Slowly nod yes, then gently turn side to side no. Small and comfortable.", secs: 30 },
-        { name: "Shoulder Rolls", cue: "Roll your shoulders up, back, and down. Big slow circles.", secs: 30 },
-        { name: "Wrist & Finger Waves", cue: "Circle your wrists, then open and close your hands like starlight.", secs: 25 },
-        { name: "Seated Side Reach", cue: "Reach your right arm up and over to the left, then switch. Breathe into the stretch.", secs: 40 },
-        { name: "Ankle Pumps", cue: "Point and flex your feet, then circle your ankles both directions.", secs: 30 },
-        { name: "Marching in Place", cue: "Lift one knee, then the other, at a gentle seated march.", secs: 30 },
-        { name: "Smile & Stretch", cue: "Reach both arms overhead, take a big breath, and let it go with a smile.", secs: 15 }
+        {
+          name: 'Wall or Counter Push-Away',
+          seconds: 50,
+          anim: 'wallpush',
+          cue: 'Place palms on a wall or kitchen counter at chest height. Bend elbows slowly to lean in, then press back smoothly to wake up upper-body blood flow.',
+          posture: 'Body in one straight line • Elbows angled slightly down'
+        },
+        {
+          name: 'Seated or Standing March',
+          seconds: 60,
+          anim: 'march',
+          cue: 'Lift one knee at a time at a comfortable, steady rhythm while swinging your arms naturally. Keep it light and energizing.',
+          posture: 'Tall spine • Soft landing on each foot'
+        },
+        {
+          name: 'Reach & Side Bend',
+          seconds: 50,
+          anim: 'sidebend',
+          cue: 'Reach your right arm up and gently arc over to the left, lengthening your side waist. Inhale back to center and switch sides.',
+          posture: 'Both feet planted evenly • Keep chest open'
+        },
+        {
+          name: 'Calf Raises with Support',
+          seconds: 50,
+          anim: 'calfraise',
+          cue: 'Rest fingertips on a counter or chair back. Rise slowly onto the balls of your feet for 2 seconds, then lower your heels with control.',
+          posture: 'Ankles straight • Smooth up-and-down tempo'
+        },
+        {
+          name: 'Resetting Exhale',
+          seconds: 40,
+          anim: 'breathe',
+          cue: 'Drop your shoulders away from your ears. Inhale for 4 counts, exhale for 6 counts, and notice your energy feeling steadier.',
+          posture: 'Relaxed face and hands'
+        }
       ]
     },
     {
-      id: "posture", emoji: "🧍‍♀️", title: "Counter-Top Posture Reset",
-      sub: "Standing at the kitchen counter", color: "#D95B10",
+      id: 'evening-unwind',
+      title: 'Evening Calm & Sleep Wind-Down',
+      duration: '5 min',
+      category: 'Relaxation',
+      tag: 'Bedtime Ready • Nervous System Reset',
+      summary: 'Release the day from your hips, lower back, and nervous system before sleep.',
       steps: [
-        { name: "Find Your Counter", cue: "Stand facing the counter, hands resting on the edge, feet hip-width apart.", secs: 15 },
-        { name: "Chest Opener", cue: "Squeeze shoulder blades gently together and lift your chest. Release. Repeat slowly.", secs: 30 },
-        { name: "Counter Push-Ups", cue: "Lean in toward the counter, then press back. Slow and steady, elbows soft.", secs: 40 },
-        { name: "Hip Hinge Stretch", cue: "Walk your feet back and hinge forward with a long flat back. Feel the stretch along your spine.", secs: 30 },
-        { name: "Heel Raises", cue: "Hold the counter, rise up onto your toes, and lower slowly.", secs: 30 },
-        { name: "Side Leg Lifts", cue: "Hold on with one hand and lift a leg out to the side. Switch halfway.", secs: 40 },
-        { name: "Tall Tree Finish", cue: "Stand tall, crown of the head reaching up. Three slow breaths. You did it!", secs: 20 }
+        {
+          name: '4-7-8 Calming Breath',
+          seconds: 60,
+          anim: 'breathe',
+          cue: 'Inhale quietly through your nose for 4 seconds, pause softly for 4 to 7 seconds, and exhale through pursed lips for 8 slow seconds.',
+          posture: 'Dim lights if possible • Let belly soften'
+        },
+        {
+          name: 'Seated Cat-Cow',
+          seconds: 60,
+          anim: 'catcow',
+          cue: 'Hands on knees. Inhale as you arch your chest forward and lift your gaze slightly; exhale as you round your upper back and tuck your chin.',
+          posture: 'Move like a slow wave with every breath'
+        },
+        {
+          name: 'Figure-Four Hip Release',
+          seconds: 60,
+          anim: 'hiprelease',
+          cue: 'Seated in a chair, rest your right ankle across your left knee (or cross at the ankles) and hinge forward just until you feel a gentle hip stretch. Switch halfway.',
+          posture: 'Foot flexed gently • No sharp pinching'
+        },
+        {
+          name: 'Forward Fold Ragdoll',
+          seconds: 50,
+          anim: 'ragdoll',
+          cue: 'Seated with feet wide, drape your torso forward over your thighs and let your head, neck, and arms hang heavy.',
+          posture: 'Support elbows on knees if that feels better'
+        },
+        {
+          name: 'Gratitude & Stillness',
+          seconds: 40,
+          anim: 'breathe',
+          cue: 'Rest one hand on your heart and one on your belly. Whisper one thing your body carried you through today, and let your whole weight settle.',
+          posture: 'Eyes closed or soft gaze downward'
+        }
+      ]
+    },
+    {
+      id: 'flare-relief',
+      title: 'Low-Spoon Flare & Ache Relief',
+      duration: '3 min',
+      category: 'Gentle Care',
+      tag: 'Ultra-Gentle • Chair or Bed',
+      summary: 'Zero-strain micro-movements designed for heavy, tired, or flared-up days.',
+      steps: [
+        {
+          name: 'Warm Palm Eye & Jaw Rest',
+          seconds: 45,
+          anim: 'breathe',
+          cue: 'Rub your palms together until warm, cup them lightly over closed eyes, and let your jaw drop slightly loose while breathing slowly.',
+          posture: 'Zero effort • Let elbows rest on a pillow or table'
+        },
+        {
+          name: 'Micro Shoulder & Scapula Glide',
+          seconds: 45,
+          anim: 'shoulder',
+          cue: 'Gently slide your shoulder blades together by half an inch, then release. Tiny, painless movement brings fresh warmth without fatigue.',
+          posture: 'Keep range small and comfortable'
+        },
+        {
+          name: 'Slow Hand & Finger Openers',
+          seconds: 45,
+          anim: 'circles',
+          cue: 'Open your fingers wide like a starfish for 3 seconds, then curl into a soft, loose fist. Repeat slowly to ease hand stiffness.',
+          posture: 'Wrists supported on lap or pillow'
+        },
+        {
+          name: 'Long Exhale Cooldown',
+          seconds: 45,
+          anim: 'breathe',
+          cue: 'You showed up for yourself today, and that is enough. Take three unhurried breaths with long, quiet exhales.',
+          posture: 'Fully supported back and neck'
+        }
       ]
     }
   ];
 
-  var AI_CHIPS = ["Stiff Back & Shoulders", "Easy Balance", "Bedtime Calm", "Achy Knees & Hips", "Low Energy Boost", "Hot & Restless", "Stress Melt", "Desk Neck Relief"];
+  let state = {
+    open: false,
+    tab: 'routines', // 'routines' | 'active'
+    tvMode: false,
+    routine: ROUTINES[0],
+    stepIdx: 0,
+    remaining: ROUTINES[0].steps[0].seconds,
+    running: false,
+    timerId: null,
+    voiceEnabled: localStorage.getItem('leanne_coach_voice_on') !== 'false',
+    speaking: false,
+    mouthOpen: 0,
+    mouthTimerId: null
+  };
 
-  var ENCOURAGE = [
-    "Beautiful work, Leanne! 💛",
-    "Your body thanks you. 🌿",
-    "Gentle and strong — that's you. 💪",
-    "Another kind thing you did for yourself today. ✨",
-    "Proud of you. Rest and enjoy the calm. 🌸"
-  ];
+  function injectStyles() {
+    if (document.getElementById('gentle-coach-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'gentle-coach-styles';
+    style.textContent = `
+      /* Floating Launcher */
+      .gc-fab {
+        position: fixed;
+        right: 16px;
+        bottom: 18px;
+        z-index: 900;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: linear-gradient(135deg, #F37021 0%, #D95B10 100%);
+        color: #FFFFFF;
+        border: 2px solid #FFFFFF;
+        border-radius: 999px;
+        padding: 7px 16px 7px 8px;
+        box-shadow: 0 8px 24px rgba(243, 112, 33, 0.38);
+        font-family: inherit;
+        font-weight: 800;
+        font-size: 0.92rem;
+        cursor: pointer;
+        transition: transform 0.14s ease;
+      }
+      .gc-fab:active { transform: scale(0.96); }
+      .gc-fab-avatar {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid #78BE20;
+        background: #FFF;
+      }
 
-  /* ---------- Storage ---------- */
-  function getApiKey() {
-    try { var d = JSON.parse(localStorage.getItem(APP_KEY) || "{}"); return (d.apiKey || "").trim(); } catch (e) { return ""; }
-  }
-  function loadCoach() {
-    try { var c = JSON.parse(localStorage.getItem(COACH_KEY) || "{}"); c.sessions = c.sessions || []; c.saved = c.saved || []; return c; }
-    catch (e) { return { sessions: [], saved: [] }; }
-  }
-  function saveCoach(c) { try { localStorage.setItem(COACH_KEY, JSON.stringify(c)); } catch (e) {} }
-  function dayKey(d) { d = d || new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
-  function streak() {
-    var c = loadCoach(), days = {}, n = 0, d = new Date();
-    c.sessions.forEach(function (s) { days[s.day] = true; });
-    if (!days[dayKey(d)]) d.setDate(d.getDate() - 1);
-    while (days[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
-    return n;
-  }
-  function weekCount() {
-    var cutoff = Date.now() - 7 * 864e5;
-    return loadCoach().sessions.filter(function (s) { return s.t > cutoff; }).length;
+      /* Backdrop & Drawer */
+      .gc-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(18, 22, 20, 0.62);
+        z-index: 950;
+        display: none;
+        align-items: flex-end;
+        justify-content: center;
+        backdrop-filter: blur(3px);
+      }
+      .gc-backdrop.open { display: flex; }
+
+      .gc-sheet {
+        width: 100%;
+        max-width: 540px;
+        max-height: 92vh;
+        background: #F6F5F0;
+        border-radius: 24px 24px 0 0;
+        overflow-y: auto;
+        box-shadow: 0 -10px 35px rgba(0,0,0,0.25);
+        display: flex;
+        flex-direction: column;
+        transition: all 0.2s ease;
+      }
+
+      /* TV Workout Mode — Full-screen widescreen layout for casting to TV */
+      .gc-backdrop.tv-mode {
+        align-items: stretch;
+        background: #121614;
+      }
+      .gc-backdrop.tv-mode .gc-sheet {
+        max-width: 100%;
+        width: 100%;
+        height: 100vh;
+        max-height: 100vh;
+        border-radius: 0;
+        background: #161B18;
+        color: #F8FAF9;
+      }
+
+      /* Header */
+      .gc-header {
+        background: linear-gradient(135deg, #F37021 0%, #E06114 100%);
+        color: #FFFFFF;
+        padding: 14px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 4px solid #78BE20;
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      .gc-header-left {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+      }
+      .gc-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .gc-pill-btn {
+        background: rgba(255,255,255,0.2);
+        border: 1px solid rgba(255,255,255,0.45);
+        color: #FFFFFF;
+        border-radius: 999px;
+        padding: 6px 12px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .gc-pill-btn.active {
+        background: #78BE20;
+        border-color: #FFFFFF;
+        color: #161B18;
+      }
+      .gc-close-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(0,0,0,0.22);
+        color: #FFFFFF;
+        font-size: 1.15rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* Animated Talking Coach Portrait */
+      .gc-avatar-stage {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .gc-avatar-stage.sm { width: 48px; height: 48px; }
+      .gc-avatar-stage.lg { width: 118px; height: 118px; }
+      .gc-backdrop.tv-mode .gc-avatar-stage.lg { width: 170px; height: 170px; }
+
+      .gc-avatar-ring {
+        position: absolute;
+        inset: -4px;
+        border-radius: 50%;
+        border: 3px solid #78BE20;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+      }
+      .gc-avatar-stage.speaking .gc-avatar-ring {
+        border-color: #A3E635;
+        box-shadow: 0 0 0 6px rgba(120, 190, 32, 0.28);
+        animation: gcPulseRing 1s infinite ease-in-out;
+      }
+      .gc-avatar-wrap {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        overflow: hidden;
+        position: relative;
+        background: #FFF;
+        animation: gcCoachBreathe 4.2s infinite ease-in-out;
+      }
+      .gc-avatar-stage.speaking .gc-avatar-wrap {
+        animation: gcCoachTalkBob 0.55s infinite ease-in-out;
+      }
+      .gc-avatar-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      /* Interactive Facial Overlay (Blinking + Lip-Sync Mouth Overlay) */
+      .gc-face-overlay {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .gc-eyelid {
+        fill: #E7B392;
+        opacity: 0;
+        animation: gcBlink 5.4s infinite;
+      }
+      .gc-mouth-group {
+        transform-origin: 50% 63.5%;
+        transition: transform 0.06s linear;
+      }
+      .gc-eq-badge {
+        position: absolute;
+        bottom: -6px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #1F2421;
+        color: #FFFFFF;
+        border: 1.5px solid #78BE20;
+        border-radius: 999px;
+        padding: 2px 9px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+      .gc-eq-bars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 10px;
+      }
+      .gc-eq-bars span {
+        width: 2.5px;
+        height: 3px;
+        background: #78BE20;
+        border-radius: 2px;
+      }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(1) { animation: gcEq 0.45s infinite alternate; }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(2) { animation: gcEq 0.32s 0.1s infinite alternate; }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(3) { animation: gcEq 0.4s 0.2s infinite alternate; }
+
+      @keyframes gcPulseRing {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+      }
+      @keyframes gcCoachBreathe {
+        0%, 100% { transform: translateY(0) scale(1); }
+        50% { transform: translateY(-1.5px) scale(1.015); }
+      }
+      @keyframes gcCoachTalkBob {
+        0%, 100% { transform: translateY(0) rotate(0deg); }
+        50% { transform: translateY(-2px) rotate(0.6deg); }
+      }
+      @keyframes gcBlink {
+        0%, 92%, 100% { opacity: 0; }
+        94%, 97% { opacity: 0.88; }
+      }
+      @keyframes gcEq {
+        0% { height: 3px; }
+        100% { height: 10px; }
+      }
+
+      /* Body & Cards */
+      .gc-body {
+        padding: 16px;
+        flex: 1;
+      }
+      .gc-tabs {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .gc-tab {
+        flex: 1;
+        padding: 10px;
+        border-radius: 12px;
+        border: 1.5px solid #E5E3DC;
+        background: #FFFFFF;
+        font-weight: 700;
+        font-size: 0.9rem;
+        color: #1F2421;
+        cursor: pointer;
+      }
+      .gc-tab.active {
+        background: #FFF0E6;
+        border-color: #F37021;
+        color: #D95B10;
+      }
+      .gc-routine-card {
+        background: #FFFFFF;
+        border: 1px solid #E5E3DC;
+        border-radius: 16px;
+        padding: 14px;
+        margin-bottom: 12px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+      }
+      .gc-routine-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+      .gc-badge {
+        display: inline-block;
+        background: #EEF7E1;
+        color: #46780C;
+        font-size: 0.74rem;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+      }
+      .gc-start-btn {
+        width: 100%;
+        margin-top: 10px;
+        padding: 11px;
+        border: none;
+        border-radius: 12px;
+        background: #78BE20;
+        color: #FFFFFF;
+        font-weight: 800;
+        font-size: 0.95rem;
+        cursor: pointer;
+      }
+
+      /* Active Workout Stage */
+      .gc-active-grid {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .gc-backdrop.tv-mode .gc-active-grid {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 24px;
+        max-width: 1280px;
+        margin: 0 auto;
+        align-items: center;
+        height: calc(100vh - 105px);
+      }
+
+      .gc-demo-box {
+        background: #FFFFFF;
+        border: 1px solid #E5E3DC;
+        border-radius: 20px;
+        padding: 14px;
+        text-align: center;
+      }
+      .gc-backdrop.tv-mode .gc-demo-box {
+        background: #222925;
+        border-color: #343E38;
+        padding: 24px;
+      }
+      .gc-demo-stage {
+        width: 100%;
+        height: 185px;
+        background: radial-gradient(circle at 50% 85%, #EEF7E1 0%, #F9F8F4 72%);
+        border-radius: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+        margin-bottom: 8px;
+      }
+      .gc-backdrop.tv-mode .gc-demo-stage {
+        height: 360px;
+        background: radial-gradient(circle at 50% 85%, #2C3A29 0%, #1B211E 75%);
+      }
+      .gc-demo-label {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        background: rgba(31, 36, 33, 0.78);
+        color: #FFFFFF;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+      }
+      .gc-posture-tip {
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #46780C;
+      }
+      .gc-backdrop.tv-mode .gc-posture-tip {
+        color: #A3E635;
+        font-size: 1.05rem;
+      }
+
+      .gc-coach-panel {
+        background: #FFFFFF;
+        border: 1px solid #E5E3DC;
+        border-radius: 20px;
+        padding: 16px;
+        text-align: center;
+      }
+      .gc-backdrop.tv-mode .gc-coach-panel {
+        background: #222925;
+        border-color: #343E38;
+        padding: 26px;
+      }
+      .gc-step-title {
+        font-size: 1.18rem;
+        font-weight: 800;
+        margin: 8px 0 4px;
+      }
+      .gc-backdrop.tv-mode .gc-step-title {
+        font-size: 1.85rem;
+      }
+      .gc-timer-num {
+        font-size: 2.35rem;
+        font-weight: 900;
+        color: #F37021;
+        font-variant-numeric: tabular-nums;
+        margin: 4px 0 8px;
+      }
+      .gc-backdrop.tv-mode .gc-timer-num {
+        font-size: 3.4rem;
+      }
+      .gc-cue-text {
+        font-size: 0.94rem;
+        line-height: 1.48;
+        color: #333A36;
+        margin-bottom: 14px;
+      }
+      .gc-backdrop.tv-mode .gc-cue-text {
+        color: #E5ECE8;
+        font-size: 1.25rem;
+      }
+      .gc-controls {
+        display: grid;
+        grid-template-columns: 1fr 1.3fr 1fr;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .gc-ctrl-btn {
+        padding: 11px 8px;
+        border-radius: 12px;
+        border: 1.5px solid #E5E3DC;
+        background: #F6F5F0;
+        color: #1F2421;
+        font-weight: 700;
+        font-size: 0.88rem;
+        cursor: pointer;
+      }
+      .gc-ctrl-btn.primary {
+        background: #F37021;
+        border-color: #F37021;
+        color: #FFFFFF;
+      }
+      .gc-replay-btn {
+        width: 100%;
+        padding: 10px;
+        border-radius: 12px;
+        border: 1.5px solid #78BE20;
+        background: #EEF7E1;
+        color: #365E09;
+        font-weight: 700;
+        font-size: 0.88rem;
+        cursor: pointer;
+      }
+
+      /* Exercise Demo Figure Animations */
+      .fig-torso { transform-origin: 100px 115px; }
+      .fig-head { transform-origin: 100px 58px; }
+      .fig-arm-l { transform-origin: 84px 72px; }
+      .fig-arm-r { transform-origin: 116px 72px; }
+      .fig-leg-l { transform-origin: 90px 116px; }
+      .fig-leg-r { transform-origin: 110px 116px; }
+      .fig-breath-ring { transform-origin: 100px 85px; }
+
+      .anim-breathe .fig-breath-ring { animation: demoBreatheRing 5s infinite ease-in-out; }
+      .anim-breathe .fig-torso { animation: demoBreatheTorso 5s infinite ease-in-out; }
+      .anim-neck .fig-head { animation: demoNeckTilt 4.5s infinite ease-in-out; }
+      .anim-shoulder .fig-arm-l { animation: demoShoulderL 3.2s infinite ease-in-out; }
+      .anim-shoulder .fig-arm-r { animation: demoShoulderR 3.2s infinite ease-in-out; }
+      .anim-twist .fig-torso { animation: demoTwist 4.4s infinite ease-in-out; }
+      .anim-circles .fig-arm-r { animation: demoCircleArm 2.4s infinite linear; }
+      .anim-circles .fig-leg-r { animation: demoCircleLeg 2.4s infinite linear; }
+      .anim-wallpush .fig-torso { animation: demoWallPush 3.4s infinite ease-in-out; }
+      .anim-march .fig-leg-l { animation: demoMarchL 1.8s infinite ease-in-out; }
+      .anim-march .fig-leg-r { animation: demoMarchR 1.8s infinite ease-in-out; }
+      .anim-march .fig-arm-l { animation: demoMarchR 1.8s infinite ease-in-out; }
+      .anim-march .fig-arm-r { animation: demoMarchL 1.8s infinite ease-in-out; }
+      .anim-sidebend .fig-torso { animation: demoSideBend 4.5s infinite ease-in-out; }
+      .anim-sidebend .fig-arm-r { animation: demoSideBendArm 4.5s infinite ease-in-out; }
+      .anim-calfraise .fig-body-all { animation: demoCalfRaise 3s infinite ease-in-out; }
+      .anim-catcow .fig-torso { animation: demoCatCow 4.2s infinite ease-in-out; }
+      .anim-hiprelease .fig-torso { animation: demoHipLean 4.5s infinite ease-in-out; }
+      .anim-ragdoll .fig-torso { animation: demoRagdoll 5s infinite ease-in-out; }
+
+      @keyframes demoBreatheRing {
+        0%, 100% { transform: scale(0.75); opacity: 0.35; }
+        50% { transform: scale(1.25); opacity: 0.85; }
+      }
+      @keyframes demoBreatheTorso {
+        0%, 100% { transform: scaleY(1); }
+        50% { transform: scaleY(1.05); }
+      }
+      @keyframes demoNeckTilt {
+        0%, 100% { transform: rotate(0deg); }
+        30% { transform: rotate(22deg); }
+        70% { transform: rotate(-22deg); }
+      }
+      @keyframes demoShoulderL {
+        0%, 100% { transform: rotate(8deg); }
+        50% { transform: rotate(38deg) translateY(-4px); }
+      }
+      @keyframes demoShoulderR {
+        0%, 100% { transform: rotate(-8deg); }
+        50% { transform: rotate(-38deg) translateY(-4px); }
+      }
+      @keyframes demoTwist {
+        0%, 100% { transform: scaleX(1) skewX(0deg); }
+        30% { transform: scaleX(0.86) skewX(10deg); }
+        70% { transform: scaleX(0.86) skewX(-10deg); }
+      }
+      @keyframes demoCircleArm {
+        0% { transform: rotate(-25deg); }
+        50% { transform: rotate(-55deg); }
+        100% { transform: rotate(-25deg); }
+      }
+      @keyframes demoCircleLeg {
+        0% { transform: rotate(0deg); }
+        50% { transform: rotate(-16deg); }
+        100% { transform: rotate(0deg); }
+      }
+      @keyframes demoWallPush {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(15deg); }
+      }
+      @keyframes demoMarchL {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(-26deg) translateY(-6px); }
+      }
+      @keyframes demoMarchR {
+        0%, 100% { transform: rotate(-26deg) translateY(-6px); }
+        50% { transform: rotate(0deg); }
+      }
+      @keyframes demoSideBend {
+        0%, 100% { transform: rotate(0deg); }
+        30% { transform: rotate(-18deg); }
+        70% { transform: rotate(18deg); }
+      }
+      @keyframes demoSideBendArm {
+        0%, 100% { transform: rotate(-15deg); }
+        30% { transform: rotate(-145deg); }
+        70% { transform: rotate(-15deg); }
+      }
+      @keyframes demoCalfRaise {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-14px); }
+      }
+      @keyframes demoCatCow {
+        0%, 100% { transform: skewX(0deg); }
+        30% { transform: skewX(-12deg) translateY(-2px); }
+        70% { transform: skewX(14deg) translateY(3px); }
+      }
+      @keyframes demoHipLean {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(18deg); }
+      }
+      @keyframes demoRagdoll {
+        0%, 100% { transform: rotate(26deg); }
+        50% { transform: rotate(38deg); }
+      }
+    `;
+    document.head.appendChild(style);
   }
 
-  /* ---------- CSS ---------- */
-  var css = `
-  .gc-fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:900;display:flex;align-items:center;gap:10px;padding:10px 18px 10px 10px;border:3px solid #fff;border-radius:40px;background:linear-gradient(135deg,#F37021,#D95B10);color:#fff;font:800 1.02rem/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 0 0 4px #78BE20,0 8px 22px rgba(0,0,0,.28);cursor:pointer;-webkit-tap-highlight-color:transparent;animation:gc-pulse 3s ease-in-out infinite}
-  .gc-fab:active{transform:scale(.95)}
-  .gc-fab-av{width:38px;height:38px;border-radius:50%;overflow:hidden;border:2px solid #fff;background:#78BE20;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-  .gc-fab-av img{width:100%;height:100%;object-fit:cover;display:block}
-  @keyframes gc-pulse{0%,100%{box-shadow:0 0 0 4px #78BE20,0 8px 22px rgba(0,0,0,.28)}50%{box-shadow:0 0 0 8px rgba(120,190,32,.45),0 8px 22px rgba(0,0,0,.28)}}
-  .gc-overlay{position:fixed;inset:0;z-index:1000;background:rgba(31,36,33,.55);display:none;align-items:flex-end;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1F2421}
-  .gc-overlay.gc-open{display:flex}
-  .gc-sheet{width:100%;max-width:520px;height:94vh;height:94dvh;background:#F6F5F0;border-radius:24px 24px 0 0;display:flex;flex-direction:column;overflow:hidden;animation:gc-up .28s ease-out}
-  @keyframes gc-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
-  .gc-head{background:#F37021;color:#fff;padding:14px 54px 12px 16px;border-bottom:5px solid #78BE20;position:relative;display:flex;align-items:center;gap:12px}
-  .gc-head-av{width:54px;height:54px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 0 0 3px #78BE20;background:#78BE20;display:flex;align-items:center;justify-content:center;font-size:1.7rem;flex-shrink:0}
-  .gc-head-av img{width:100%;height:100%;object-fit:cover;display:block}
-  .gc-head h2{margin:0;font-size:1.3rem;font-weight:800}
-  .gc-head p{margin:3px 0 0;font-size:.83rem;opacity:.96;line-height:1.3}
-  .gc-x{position:absolute;top:12px;right:12px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,.25);color:#fff;font-size:1.3rem;font-weight:700;cursor:pointer}
-  .gc-tabs{display:flex;gap:6px;padding:10px 12px 0;background:#F6F5F0}
-  .gc-tab{flex:1;padding:12px 6px;border:2px solid #E5E3DC;border-bottom:none;border-radius:14px 14px 0 0;background:#fff;font-weight:800;font-size:.92rem;color:#666B68;cursor:pointer}
-  .gc-tab.gc-on{background:#F37021;color:#fff;border-color:#F37021}
-  .gc-body{flex:1;overflow-y:auto;padding:14px 14px 30px;-webkit-overflow-scrolling:touch;border-top:3px solid #F37021}
-  .gc-stats{display:flex;gap:10px;margin-bottom:14px}
-  .gc-stat{flex:1;background:#fff;border:1px solid #E5E3DC;border-radius:16px;padding:10px;text-align:center}
-  .gc-stat b{display:block;font-size:1.5rem;color:#F37021}
-  .gc-stat span{font-size:.75rem;color:#666B68;font-weight:600}
-  .gc-card{background:#fff;border:1px solid #E5E3DC;border-radius:18px;padding:14px;margin-bottom:12px;display:flex;align-items:center;gap:14px;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.04)}
-  .gc-card:active{transform:scale(.98);background:#FFF8F3}
-  .gc-emo{width:54px;height:54px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:1.8rem;flex-shrink:0;color:#fff}
-  .gc-card h3{margin:0 0 3px;font-size:1.02rem}
-  .gc-card small{color:#666B68;font-size:.82rem;line-height:1.3;display:block}
-  .gc-go{margin-left:auto;font-size:1.4rem;color:#F37021;font-weight:800}
-  .gc-del{margin-left:auto;border:none;background:none;color:#B03A2E;font-weight:700;font-size:.85rem;padding:6px;cursor:pointer}
-  .gc-sec{font-weight:800;font-size:.95rem;margin:18px 2px 10px}
-  .gc-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-  .gc-chip{padding:10px 14px;border-radius:22px;border:2px solid #E5E3DC;background:#fff;font-size:.9rem;font-weight:700;cursor:pointer;color:#1F2421}
-  .gc-chip.gc-sel{background:#FFF0E6;border-color:#F37021;color:#D95B10}
-  .gc-row{display:flex;gap:8px;margin-bottom:12px}
-  .gc-seg{flex:1;padding:10px 4px;border-radius:12px;border:2px solid #E5E3DC;background:#fff;font-weight:700;font-size:.86rem;cursor:pointer;color:#1F2421}
-  .gc-seg.gc-sel{border-color:#78BE20;background:#EEF7E1;color:#46780C}
-  .gc-ta{width:100%;box-sizing:border-box;padding:12px;border:2px solid #E5E3DC;border-radius:14px;font:inherit;font-size:1rem;margin-bottom:12px;resize:vertical;-webkit-user-select:text;user-select:text}
-  .gc-btn{width:100%;padding:16px;border:none;border-radius:16px;background:#78BE20;color:#fff;font-weight:800;font-size:1.05rem;cursor:pointer;margin-bottom:10px}
-  .gc-btn:disabled{opacity:.6}
-  .gc-btn2{width:100%;padding:13px;border:2px solid #F37021;border-radius:16px;background:#FFF6F0;color:#D95B10;font-weight:800;font-size:.98rem;cursor:pointer;margin-bottom:10px}
-  .gc-note{background:#FFF8E8;border:1px solid #F5D9A0;border-radius:14px;padding:12px;font-size:.88rem;line-height:1.45;margin-bottom:12px}
-  .gc-err{background:#FDECEA;border-color:#F2B8B0;color:#8A2A1E}
-  .gc-plan{background:#fff;border:2px solid #78BE20;border-radius:18px;padding:14px;margin-bottom:12px}
-  .gc-plan h3{margin:0 0 4px;font-size:1.15rem}
-  .gc-plan ol{padding-left:22px;margin:10px 0}
-  .gc-plan li{margin-bottom:10px;font-size:.98rem;line-height:1.45}
-  .gc-plan li b{color:#D95B10}
-  .gc-spin{display:inline-block;width:18px;height:18px;border:3px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:gc-rot .8s linear infinite;vertical-align:-3px;margin-right:8px}
-  @keyframes gc-rot{to{transform:rotate(360deg)}}
-  /* Player + Animated Coach Avatar */
-  .gc-player{position:absolute;inset:0;background:#F6F5F0;display:none;flex-direction:column;z-index:5}
-  .gc-player.gc-open{display:flex}
-  .gc-ptop{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#fff;border-bottom:1px solid #E5E3DC}
-  .gc-ptop b{font-size:1rem;text-align:center;flex:1;padding:0 8px}
-  .gc-pback{border:1px solid #E5E3DC;background:#fff;border-radius:12px;padding:8px 12px;font-weight:700;cursor:pointer;font-size:.9rem;color:#1F2421}
-  .gc-bar{height:8px;background:#E5E3DC}
-  .gc-barfill{height:100%;background:linear-gradient(90deg,#78BE20,#F37021);width:0;transition:width .4s}
-  .gc-pmain{flex:1;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:12px 20px;text-align:center}
-  .gc-coach-stage{position:relative;display:flex;flex-direction:column;align-items:center;margin:2px 0 8px}
-  .gc-coach-ring{width:96px;height:96px;border-radius:50%;padding:4px;background:linear-gradient(135deg,#F37021,#78BE20);box-shadow:0 6px 18px rgba(243,112,33,.28);transition:transform .3s ease,box-shadow .3s ease}
-  .gc-coach-ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;border:3px solid #fff;background:#FFF6F0}
-  .gc-coach-ring.gc-speaking{animation:gc-talk .75s ease-in-out infinite alternate;box-shadow:0 0 0 8px rgba(120,190,32,.35),0 8px 22px rgba(243,112,33,.4)}
-  @keyframes gc-talk{from{transform:scale(1)}to{transform:scale(1.07)}}
-  .gc-coach-badge{margin-top:-10px;background:#fff;border:2px solid #78BE20;color:#46780C;font-size:.74rem;font-weight:800;padding:3px 10px;border-radius:20px;box-shadow:0 2px 6px rgba(0,0,0,.08);display:flex;align-items:center;gap:5px}
-  .gc-wave{display:inline-flex;gap:2px;align-items:flex-end;height:10px}
-  .gc-wave i{display:block;width:3px;height:4px;background:#F37021;border-radius:2px}
-  .gc-coach-ring.gc-speaking + .gc-coach-badge .gc-wave i{animation:gc-eq .55s ease-in-out infinite alternate}
-  .gc-coach-ring.gc-speaking + .gc-coach-badge .gc-wave i:nth-child(2){animation-delay:.18s}
-  .gc-coach-ring.gc-speaking + .gc-coach-badge .gc-wave i:nth-child(3){animation-delay:.36s}
-  @keyframes gc-eq{from{height:3px}to{height:10px}}
-  .gc-stepno{font-size:.82rem;font-weight:800;color:#666B68;letter-spacing:.06em;text-transform:uppercase}
-  .gc-stepname{font-size:1.55rem;font-weight:800;margin:4px 0 8px;line-height:1.2}
-  .gc-ring{position:relative;width:min(54vw,210px);height:min(54vw,210px);margin:4px 0 12px}
-  .gc-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
-  .gc-ringtxt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-  .gc-time{font-size:3.2rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
-  .gc-breathlbl{font-size:.95rem;font-weight:800;color:#46780C;margin-top:4px;min-height:1.2em}
-  .gc-orb{position:absolute;inset:18%;border-radius:50%;background:radial-gradient(circle,rgba(120,190,32,.35),rgba(120,190,32,0));transform:scale(.6);transition:transform 4s ease-in-out}
-  .gc-cue{font-size:1.15rem;line-height:1.48;max-width:420px;margin:0 0 8px}
-  .gc-replay-btn{border:1.5px solid #E5E3DC;background:#fff;color:#D95B10;font-weight:800;font-size:.82rem;padding:6px 14px;border-radius:20px;cursor:pointer;margin-bottom:8px}
-  .gc-nextup{font-size:.86rem;color:#666B68}
-  .gc-ctrls{display:flex;gap:10px;padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #E5E3DC}
-  .gc-ctrls button{flex:1;padding:17px 8px;border-radius:18px;font-weight:800;font-size:1.05rem;cursor:pointer;border:none}
-  .gc-pause{background:#F37021;color:#fff}
-  .gc-next{background:#78BE20;color:#fff}
-  .gc-prev{flex:0 0 60px!important;background:#fff;border:2px solid #E5E3DC!important;color:#1F2421}
-  .gc-done{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex:1;padding:24px}
-  .gc-done .gc-big{font-size:4.5rem;animation:gc-pop .6s ease-out}
-  @keyframes gc-pop{0%{transform:scale(.2)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
-  .gc-moods{display:flex;gap:10px;justify-content:center;margin:14px 0 18px}
-  .gc-mood{font-size:2rem;width:58px;height:58px;border-radius:50%;border:2px solid #E5E3DC;background:#fff;cursor:pointer}
-  .gc-mood.gc-sel{border-color:#78BE20;background:#EEF7E1;transform:scale(1.1)}
-  .gc-conf{position:fixed;top:-10px;width:10px;height:14px;z-index:1100;pointer-events:none;animation:gc-fall linear forwards}
-  @keyframes gc-fall{to{transform:translateY(105vh) rotate(720deg);opacity:.8}}
-  .gc-toggle{display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #E5E3DC;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-weight:700;font-size:.92rem}
-  .gc-toggle input{width:22px;height:22px;accent-color:#78BE20}
-  .gc-voice-box{background:#fff;border:1px solid #E5E3DC;border-radius:14px;padding:12px 14px;margin-bottom:12px}
-  .gc-voice-box label{display:block;font-weight:800;font-size:.88rem;margin-bottom:6px;color:#1F2421}
-  .gc-voice-row{display:flex;gap:8px;align-items:center}
-  .gc-voice-sel{flex:1;padding:10px;border:2px solid #E5E3DC;border-radius:12px;font:inherit;font-size:.9rem;background:#F6F5F0;color:#1F2421}
-  .gc-voice-test{padding:10px 14px;border:none;border-radius:12px;background:#F37021;color:#fff;font-weight:800;font-size:.88rem;cursor:pointer;white-space:nowrap}
-  .gc-picker-mount{margin-bottom:12px}
-  @media (prefers-reduced-motion:reduce){.gc-fab,.gc-orb,.gc-sheet,.gc-coach-ring,.gc-wave i{animation:none!important;transition:none!important}}
-  `;
-  var styleEl = document.createElement("style");
-  styleEl.id = "gentle-coach-styles";
-  styleEl.textContent = css;
-  document.head.appendChild(styleEl);
-
-  /* ---------- Helpers ---------- */
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (m) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]; }); }
-  function $(sel, root) { return (root || document).querySelector(sel); }
-  function fmt(s) { s = Math.max(0, Math.ceil(s)); var m = Math.floor(s / 60); return m ? m + ":" + ("0" + (s % 60)).slice(-2) : String(s); }
-  function totalMins(r) { var t = 0; r.steps.forEach(function (s) { t += s.secs; }); return Math.max(1, Math.round(t / 60)); }
-
-  function avatarMarkup(cls, fallbackEmoji) {
-    return '<div class="' + cls + '"><img src="coach-avatar.png" alt="Gentle Coach" onerror="this.style.display=\'none\';this.parentNode.textContent=\'' + (fallbackEmoji || "💪") + '\'"></div>';
+  function renderAvatarHTML(sizeClass) {
+    const isSpeaking = state.speaking;
+    const mouthScaleY = isSpeaking ? (0.35 + state.mouthOpen * 1.15).toFixed(2) : '0.18';
+    return `
+      <div class="gc-avatar-stage ${sizeClass} ${isSpeaking ? 'speaking' : ''}">
+        <div class="gc-avatar-ring"></div>
+        <div class="gc-avatar-wrap">
+          <img class="gc-avatar-img" src="./coach-avatar.png" alt="Coach" onerror="this.style.display='none'" />
+          <svg class="gc-face-overlay" viewBox="0 0 100 100" aria-hidden="true">
+            <!-- Natural Eyelid Blink Overlay -->
+            <ellipse class="gc-eyelid" cx="43.5" cy="46.5" rx="4.2" ry="2.6" />
+            <ellipse class="gc-eyelid" cx="56.5" cy="46.5" rx="4.2" ry="2.6" />
+            <!-- Lip-Sync Mouth Overlay -->
+            <g class="gc-mouth-group" style="transform: scaleY(${mouthScaleY});">
+              <ellipse cx="50" cy="63.5" rx="4.6" ry="2.4" fill="#8C362C" opacity="${isSpeaking ? '0.72' : '0'}" />
+              <ellipse cx="50" cy="64.2" rx="3.1" ry="1.2" fill="#E68A7E" opacity="${isSpeaking ? '0.65' : '0'}" />
+            </g>
+          </svg>
+        </div>
+        ${
+          sizeClass === 'lg'
+            ? `<div class="gc-eq-badge">
+                <span class="gc-eq-bars"><span></span><span></span><span></span></span>
+                <span>${isSpeaking ? 'Speaking…' : 'Ready'}</span>
+              </div>`
+            : ''
+        }
+      </div>
+    `;
   }
 
-  /* ---------- Audio & Voice (Bridged to window.FamilyVoice from voice.js) ---------- */
-  var actx = null;
-  function audio() {
-    if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
-    if (actx && actx.state === "suspended") actx.resume();
-    return actx;
+  function renderExerciseDemoSVG(animType) {
+    const showWall = animType === 'wallpush';
+    const showChair = animType === 'hiprelease' || animType === 'catcow' || animType === 'ragdoll';
+    const crossLeg = animType === 'hiprelease';
+    return `
+      <svg class="anim-${animType || 'breathe'}" width="100%" height="100%" viewBox="0 0 200 175" aria-label="Movement demonstration">
+        <!-- Floor Line -->
+        <line x1="25" y1="158" x2="175" y2="158" stroke="#CBD5C0" stroke-width="3" stroke-linecap="round" />
+
+        ${
+          showWall
+            ? `<rect x="148" y="24" width="10" height="134" rx="4" fill="#D95B10" opacity="0.35" />`
+            : ''
+        }
+        ${
+          showChair
+            ? `<path d="M68 118 H108 V158 M72 118 V158 M72 78 V118" stroke="#8C6D53" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.55" />`
+            : ''
+        }
+
+        <!-- Breathing Aura Ring -->
+        <circle class="fig-breath-ring" cx="100" cy="84" r="34" fill="none" stroke="#78BE20" stroke-width="3" stroke-dasharray="6 5" />
+
+        <g class="fig-body-all">
+          <!-- Legs -->
+          <g class="fig-leg-l">
+            <path d="${showChair ? 'M92 116 L116 116 L116 155' : 'M92 116 L86 155'}" stroke="#1F2421" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+          </g>
+          <g class="fig-leg-r">
+            <path d="${
+              crossLeg
+                ? 'M102 116 L122 112 L106 124'
+                : showChair
+                ? 'M100 116 L122 116 L122 155'
+                : 'M108 116 L114 155'
+            }" stroke="#38423B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+          </g>
+
+          <!-- Torso & Arms & Head -->
+          <g class="fig-torso">
+            <!-- Jacket / Torso in Signature Orange & Lime -->
+            <rect x="86" y="68" width="28" height="50" rx="13" fill="#F37021" />
+            <line x1="100" y1="71" x2="100" y2="115" stroke="#78BE20" stroke-width="3" />
+
+            <!-- Left Arm -->
+            <g class="fig-arm-l">
+              <path d="${
+                showWall
+                  ? 'M88 76 L124 78 L148 76'
+                  : showChair
+                  ? 'M88 76 L108 98 L118 112'
+                  : 'M88 76 L72 104'
+              }" stroke="#F37021" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              <circle cx="${showWall ? '148' : showChair ? '118' : '72'}" cy="${
+                showWall ? '76' : showChair ? '112' : '104'
+              }" r="4.5" fill="#E7B392" />
+            </g>
+
+            <!-- Right Arm -->
+            <g class="fig-arm-r">
+              <path d="${
+                showWall
+                  ? 'M112 76 L132 82 L148 80'
+                  : animType === 'sidebend'
+                  ? 'M112 76 L126 42'
+                  : 'M112 76 L128 104'
+              }" stroke="#D95B10" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              <circle cx="${showWall ? '148' : animType === 'sidebend' ? '126' : '128'}" cy="${
+                showWall ? '80' : animType === 'sidebend' ? '42' : '104'
+              }" r="4.5" fill="#E7B392" />
+            </g>
+
+            <!-- Head -->
+            <g class="fig-head">
+              <circle cx="100" cy="48" r="14" fill="#E7B392" />
+              <!-- Blonde Ponytail & Visor Accent -->
+              <path d="M86 46 C86 35, 114 35, 114 46" fill="#E8C97A" />
+              <circle cx="85" cy="43" r="5" fill="#E8C97A" />
+              <path d="M88 42 H113" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" />
+            </g>
+          </g>
+        </g>
+      </svg>
+    `;
   }
-  function chime(kind) {
-    if (!prefs().sound) return;
-    var c = audio(); if (!c) return;
-    var now = c.currentTime;
-    var notes = kind === "done" ? [523.25, 659.25, 783.99, 1046.5] : kind === "tick" ? [880] : [659.25, 987.77];
-    notes.forEach(function (f, i) {
-      var t = now + i * (kind === "done" ? 0.18 : 0.14);
-      [1, 2.01].forEach(function (mult, k) {
-        var o = c.createOscillator(), g = c.createGain();
-        o.type = "sine"; o.frequency.value = f * mult;
-        var peak = (kind === "tick" ? 0.05 : 0.18) / (k ? 4 : 1);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(peak, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "tick" ? 0.25 : 1.6));
-        o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 1.7);
+
+  function startMouthMotion() {
+    stopMouthMotion();
+    state.mouthTimerId = setInterval(() => {
+      if (!state.speaking) {
+        state.mouthOpen = 0;
+        updateAvatarDOM();
+        return;
+      }
+      // Natural syllabic cadence between 0.15 and 0.95
+      state.mouthOpen = 0.15 + Math.random() * 0.8;
+      updateAvatarDOM();
+    }, 95);
+  }
+
+  function stopMouthMotion() {
+    if (state.mouthTimerId) {
+      clearInterval(state.mouthTimerId);
+      state.mouthTimerId = null;
+    }
+    state.mouthOpen = 0;
+    updateAvatarDOM();
+  }
+
+  function updateAvatarDOM() {
+    document.querySelectorAll('.gc-avatar-stage').forEach((stage) => {
+      stage.classList.toggle('speaking', state.speaking);
+      const mouth = stage.querySelector('.gc-mouth-group');
+      const ellipses = stage.querySelectorAll('.gc-mouth-group ellipse');
+      if (mouth) {
+        const scaleY = state.speaking ? (0.35 + state.mouthOpen * 1.15).toFixed(2) : '0.18';
+        mouth.style.transform = `scaleY(${scaleY})`;
+      }
+      ellipses.forEach((el, idx) => {
+        el.setAttribute('opacity', state.speaking ? (idx === 0 ? '0.72' : '0.65') : '0');
       });
     });
-    if (navigator.vibrate && kind !== "tick") navigator.vibrate(kind === "done" ? [80, 60, 80, 60, 160] : 60);
-  }
-
-  function setSpeakingUI(isSpeaking) {
-    var ring = $("#gc-coach-ring", player);
-    var lbl = $("#gc-coach-status", player);
-    if (ring) ring.classList.toggle("gc-speaking", !!isSpeaking);
-    if (lbl) lbl.textContent = isSpeaking ? "Speaking…" : "With you";
-  }
-
-  if (window.FamilyVoice && typeof window.FamilyVoice.onSpeakingChange === "function") {
-    window.FamilyVoice.onSpeakingChange(function (isSpeaking) {
-      setSpeakingUI(isSpeaking);
-    });
-  }
-
-  function stopSpeaking() {
-    setSpeakingUI(false);
-    if (window.FamilyVoice && typeof window.FamilyVoice.stop === "function") {
-      try { window.FamilyVoice.stop(); } catch (e) {}
-    }
-    if ("speechSynthesis" in window) {
-      try { speechSynthesis.cancel(); } catch (e) {}
+    const eqText = document.querySelector('.gc-eq-badge span:last-child');
+    if (eqText) {
+      eqText.textContent = state.speaking ? 'Speaking…' : 'Ready';
     }
   }
 
-  function speak(text, force) {
-    if (!force && !prefs().voice) return;
-    if (window.FamilyVoice && typeof window.FamilyVoice.speak === "function") {
-      try {
-        window.FamilyVoice.speak(text, { apiKey: getApiKey() });
-        return;
-      } catch (e) {}
+  function getSavedApiKey() {
+    const keys = ['gemini_api_key', 'GEMINI_API_KEY', 'wellness_gemini_key', 'apiKey', 'google_api_key'];
+    for (const k of keys) {
+      const v = localStorage.getItem(k);
+      if (v && v.trim().startsWith('AIza')) return v.trim();
     }
-    if (!("speechSynthesis" in window)) { setSpeakingUI(false); return; }
-    try {
-      setSpeakingUI(true);
-      speechSynthesis.cancel();
-      var u = new SpeechSynthesisUtterance(text);
-      var c = loadCoach();
-      if (c.voiceURI) {
-        var found = speechSynthesis.getVoices().filter(function (v) { return v.voiceURI === c.voiceURI; })[0];
-        if (found) u.voice = found;
-      }
-      u.rate = 0.92; u.pitch = 1.04;
-      u.onend = function () { setSpeakingUI(false); };
-      u.onerror = function () { setSpeakingUI(false); };
-      speechSynthesis.speak(u);
-    } catch (e) { setSpeakingUI(false); }
+    return '';
   }
 
-  function prefs() { var c = loadCoach(); return { sound: c.sound !== false, voice: c.voice !== false }; }
+  function speakText(text) {
+    if (!state.voiceEnabled || !text) return;
+    const apiKey = getSavedApiKey();
 
-  /* ---------- Wake lock while a routine runs ---------- */
-  var wl = null;
-  function lockOn() { if ("wakeLock" in navigator) navigator.wakeLock.request("screen").then(function (l) { wl = l; }).catch(function () {}); }
-  function lockOff() { if (wl) { wl.release().catch(function () {}); wl = null; } }
-
-  /* ---------- DOM ---------- */
-  var fab = document.createElement("button");
-  fab.type = "button"; fab.className = "gc-fab"; fab.setAttribute("aria-label", "Open Gentle Coach");
-  fab.innerHTML = avatarMarkup("gc-fab-av", "💪") + "<span>Gentle Coach</span>";
-  document.body.appendChild(fab);
-
-  var ov = document.createElement("div");
-  ov.className = "gc-overlay"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
-  ov.innerHTML =
-    '<div class="gc-sheet" style="position:relative">' +
-      '<div class="gc-head">' +
-        avatarMarkup("gc-head-av", "💪") +
-        '<div><h2>Gentle Coach</h2><p id="gc-greet"></p></div>' +
-        '<button type="button" class="gc-x" aria-label="Close">✕</button>' +
-      '</div>' +
-      '<div class="gc-tabs"><button type="button" class="gc-tab gc-on" data-tab="routines">🌿 Routines</button><button type="button" class="gc-tab" data-tab="ai">✨ AI Trainer</button></div>' +
-      '<div class="gc-body" id="gc-body"></div>' +
-      '<div class="gc-player" id="gc-player"></div>' +
-    "</div>";
-  document.body.appendChild(ov);
-
-  var body = $("#gc-body", ov), player = $("#gc-player", ov), curTab = "routines";
-  var aiState = { focus: [], energy: "Gentle", mins: 5, plan: null, loading: false, error: "" };
-
-  function greet() {
-    var h = new Date().getHours();
-    var g = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
-    $("#gc-greet", ov).textContent = g + ", Leanne — a little movement, a lot of kindness. 💛";
-  }
-
-  function openCoach() { greet(); ov.classList.add("gc-open"); document.body.style.overflow = "hidden"; render(); audio(); }
-  function closeCoach() {
-    if (run) stopRun();
-    stopSpeaking();
-    ov.classList.remove("gc-open"); document.body.style.overflow = "";
-  }
-  fab.addEventListener("click", openCoach);
-  $(".gc-x", ov).addEventListener("click", closeCoach);
-  ov.addEventListener("click", function (e) { if (e.target === ov) closeCoach(); });
-  ov.querySelectorAll(".gc-tab").forEach(function (t) {
-    t.addEventListener("click", function () {
-      curTab = t.getAttribute("data-tab");
-      ov.querySelectorAll(".gc-tab").forEach(function (x) { x.classList.toggle("gc-on", x === t); });
-      render();
-    });
-  });
-
-  function render() { if (curTab === "routines") renderRoutines(); else renderAI(); body.scrollTop = 0; }
-
-  /* ---------- Tab 1 ---------- */
-  function routineCard(r, i, isSaved) {
-    return '<div class="gc-card" data-' + (isSaved ? "saved" : "rid") + '="' + i + '">' +
-      '<div class="gc-emo" style="background:' + (r.color || "#78BE20") + '">' + (r.emoji || "✨") + "</div>" +
-      "<div><h3>" + esc(r.title) + "</h3><small>" + esc(r.sub || "") + " · " + totalMins(r) + " min · " + r.steps.length + " steps</small></div>" +
-      (isSaved ? '<button type="button" class="gc-del" data-del="' + i + '">Remove</button>' : '<div class="gc-go">▶</div>') +
-    "</div>";
-  }
-
-  function populateFallbackVoiceList() {
-    var sel = $("#gc-voice-sel", body);
-    if (!sel) return;
-    var c = loadCoach();
-    var voices = ("speechSynthesis" in window) ? speechSynthesis.getVoices().filter(function (v) { return /^en/i.test(v.lang); }) : [];
-    if (!voices.length) {
-      sel.innerHTML = '<option value="">Default Gentle Voice</option>';
+    if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
+      window.FamilyVoice.speak(text, { apiKey });
       return;
     }
-    sel.innerHTML = '<option value="">Auto (Best Available)</option>' + voices.map(function (v) {
-      return '<option value="' + esc(v.voiceURI) + '"' + (c.voiceURI === v.voiceURI ? " selected" : "") + '>' + esc(v.name) + '</option>';
-    }).join("");
-  }
 
-  function renderRoutines() {
-    var c = loadCoach(), p = prefs(), s = streak();
-    var hasFamilyVoice = window.FamilyVoice && typeof window.FamilyVoice.renderPicker === "function";
-    var html =
-      '<div class="gc-stats">' +
-        '<div class="gc-stat"><b>' + s + (s ? " 🔥" : "") + "</b><span>day streak</span></div>" +
-        '<div class="gc-stat"><b>' + weekCount() + "</b><span>this week</span></div>" +
-        '<div class="gc-stat"><b>' + c.sessions.length + "</b><span>all-time</span></div>" +
-      "</div>" +
-      '<div class="gc-sec">Gentle Routines</div>' +
-      ROUTINES.map(function (r, i) { return routineCard(r, i, false); }).join("");
-    if (c.saved.length) {
-      html += '<div class="gc-sec">⭐ My Saved Routines</div>' + c.saved.map(function (r, i) { return routineCard(r, i, true); }).join("");
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 0.95;
+        u.onstart = () => {
+          state.speaking = true;
+          startMouthMotion();
+        };
+        u.onend = u.onerror = () => {
+          state.speaking = false;
+          stopMouthMotion();
+        };
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
     }
-    html += '<div class="gc-sec">Coach Sound & Voice</div>' +
-      '<label class="gc-toggle">🔔 Soft chime between steps<input type="checkbox" id="gc-snd"' + (p.sound ? " checked" : "") + "></label>" +
-      '<label class="gc-toggle">🗣️ Read steps aloud<input type="checkbox" id="gc-voice"' + (p.voice ? " checked" : "") + "></label>";
+  }
 
-    if (hasFamilyVoice) {
-      html += '<div id="gc-fv-picker" class="gc-picker-mount"></div>';
-    } else {
-      html += '<div class="gc-voice-box">' +
-        '<label for="gc-voice-sel">🎙️ Coach Voice Style</label>' +
-        '<div class="gc-voice-row">' +
-          '<select id="gc-voice-sel" class="gc-voice-sel"><option value="">Loading voices…</option></select>' +
-          '<button type="button" class="gc-voice-test" id="gc-voice-test">▶ Test</button>' +
-        '</div>' +
-      '</div>';
+  function stopSpeech() {
+    if (window.FamilyVoice && typeof window.FamilyVoice.stop === 'function') {
+      window.FamilyVoice.stop();
+    } else if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
     }
-
-    html += '<div class="gc-note">Move slowly and only within comfort. If anything hurts, feels dizzy, or doesn\'t feel right — stop and rest. 💛</div>';
-    body.innerHTML = html;
-
-    if (hasFamilyVoice) {
-      window.FamilyVoice.renderPicker($("#gc-fv-picker", body), {
-        apiKey: getApiKey(),
-        sampleText: "Hi Leanne! Take a nice slow breath. You're doing wonderful today."
-      });
-    } else {
-      populateFallbackVoiceList();
-      if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = populateFallbackVoiceList;
-      $("#gc-voice-sel", body).addEventListener("change", function () {
-        var c2 = loadCoach(); c2.voiceURI = this.value; saveCoach(c2);
-      });
-      $("#gc-voice-test", body).addEventListener("click", function () {
-        chime("step");
-        speak("Hi Leanne, take a nice slow breath. You're doing wonderful today.", true);
-      });
-    }
-
-    body.querySelectorAll("[data-rid]").forEach(function (el) { el.addEventListener("click", function () { startRun(ROUTINES[+el.getAttribute("data-rid")]); }); });
-    body.querySelectorAll("[data-saved]").forEach(function (el) { el.addEventListener("click", function (e) { if (e.target.hasAttribute("data-del")) return; startRun(loadCoach().saved[+el.getAttribute("data-saved")]); }); });
-    body.querySelectorAll("[data-del]").forEach(function (b) { b.addEventListener("click", function (e) { e.stopPropagation(); if (!confirm("Remove this saved routine?")) return; var c2 = loadCoach(); c2.saved.splice(+b.getAttribute("data-del"), 1); saveCoach(c2); renderRoutines(); }); });
-    $("#gc-snd", body).addEventListener("change", function () { var c2 = loadCoach(); c2.sound = this.checked; saveCoach(c2); if (this.checked) chime("step"); });
-    $("#gc-voice", body).addEventListener("change", function () { var c2 = loadCoach(); c2.voice = this.checked; saveCoach(c2); if (this.checked) speak("Hi Leanne! I'll guide you through each step.", true); else stopSpeaking(); });
+    state.speaking = false;
+    stopMouthMotion();
   }
 
-  /* ---------- Player ---------- */
-  var run = null;
-  var CIRC = 2 * Math.PI * 88;
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
 
-  function startRun(r) {
-    if (!r || !r.steps || !r.steps.length) return;
-    audio(); lockOn();
-    run = { r: r, i: 0, left: r.steps[0].secs, paused: false, timer: null, last: 0, started: Date.now() };
-    player.classList.add("gc-open");
-    drawStep(true);
-    tickLoop();
+  function startRoutine(routineId) {
+    const found = ROUTINES.find((r) => r.id === routineId) || ROUTINES[0];
+    state.routine = found;
+    state.stepIdx = 0;
+    state.remaining = found.steps[0].seconds;
+    state.tab = 'active';
+    state.running = true;
+    renderDrawer();
+    startTimerLoop();
+    const step = found.steps[0];
+    speakText(`${found.title}. Step 1: ${step.name}. ${step.cue}`);
   }
-  function stopRun() {
-    if (run && run.timer) cancelAnimationFrame(run.timer);
-    run = null; player.classList.remove("gc-open"); player.innerHTML = ""; lockOff();
-    stopSpeaking();
+
+  function startTimerLoop() {
+    clearInterval(state.timerId);
+    state.timerId = setInterval(() => {
+      if (!state.running || !state.open || state.tab !== 'active') return;
+      if (state.remaining > 1) {
+        state.remaining--;
+        const tEl = document.getElementById('gc-timer-display');
+        if (tEl) tEl.textContent = formatTime(state.remaining);
+      } else {
+        nextStep(true);
+      }
+    }, 1000);
   }
-  function drawStep(announce) {
-    var r = run.r, st = r.steps[run.i], nx = r.steps[run.i + 1];
-    player.innerHTML =
-      '<div class="gc-ptop"><button type="button" class="gc-pback" id="gc-quit">✕ End</button><b>' + (r.emoji || "") + " " + esc(r.title) + '</b><span style="width:62px"></span></div>' +
-      '<div class="gc-bar"><div class="gc-barfill" id="gc-bar"></div></div>' +
-      '<div class="gc-pmain">' +
-        '<div class="gc-coach-stage">' +
-          '<div class="gc-coach-ring" id="gc-coach-ring"><img src="coach-avatar.png" alt="Gentle Coach" onerror="this.style.display=\'none\'"></div>' +
-          '<div class="gc-coach-badge"><span class="gc-wave"><i></i><i></i><i></i></span><span id="gc-coach-status">With you</span></div>' +
-        '</div>' +
-        '<div class="gc-stepno">Step ' + (run.i + 1) + " of " + r.steps.length + "</div>" +
-        '<div class="gc-stepname">' + esc(st.name) + "</div>" +
-        '<div class="gc-ring"><div class="gc-orb" id="gc-orb"></div>' +
-          '<svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="88" fill="none" stroke="#E5E3DC" stroke-width="14"/>' +
-          '<circle id="gc-arc" cx="100" cy="100" r="88" fill="none" stroke="' + (r.color || "#F37021") + '" stroke-width="14" stroke-linecap="round" stroke-dasharray="' + CIRC + '" stroke-dashoffset="0"/></svg>' +
-          '<div class="gc-ringtxt"><div class="gc-time" id="gc-time">' + fmt(run.left) + '</div><div class="gc-breathlbl" id="gc-blbl"></div></div>' +
-        "</div>" +
-        '<p class="gc-cue">' + esc(st.cue) + "</p>" +
-        '<button type="button" class="gc-replay-btn" id="gc-replay-cue">🔊 Hear Step Again</button>' +
-        '<div class="gc-nextup">' + (nx ? "Next: " + esc(nx.name) : "Last step — almost there! 🌟") + "</div>" +
-      "</div>" +
-      '<div class="gc-ctrls"><button type="button" class="gc-prev" id="gc-prev" aria-label="Previous step">⟲</button>' +
-        '<button type="button" class="gc-pause" id="gc-pause">' + (run.paused ? "▶ Resume" : "⏸ Pause") + "</button>" +
-        '<button type="button" class="gc-next" id="gc-next">' + (nx ? "Next ⏭" : "Finish ✓") + "</button></div>";
-    $("#gc-quit", player).onclick = function () { if (confirm("End this routine early?")) stopRun(); };
-    $("#gc-pause", player).onclick = togglePause;
-    $("#gc-next", player).onclick = function () { nextStep(); };
-    $("#gc-prev", player).onclick = function () { if (run.i > 0) { run.i--; run.left = run.r.steps[run.i].secs; drawStep(true); } else { run.left = st.secs; drawStep(false); } };
-    $("#gc-replay-cue", player).onclick = function () { speak(st.name + ". " + st.cue, true); };
-    $("#gc-bar", player).style.width = (run.i / r.steps.length * 100) + "%";
-    if (announce) speak(st.name + ". " + st.cue);
-    updateVisuals();
-  }
+
   function togglePause() {
-    run.paused = !run.paused;
-    $("#gc-pause", player).textContent = run.paused ? "▶ Resume" : "⏸ Pause";
-    if (run.paused) {
-      stopSpeaking();
+    state.running = !state.running;
+    if (!state.running) {
+      stopSpeech();
+    } else {
+      const step = state.routine.steps[state.stepIdx];
+      speakText(`Resuming ${step.name}. ${step.cue}`);
+    }
+    renderDrawer();
+  }
+
+  function prevStep() {
+    if (state.stepIdx > 0) {
+      state.stepIdx--;
+    }
+    const step = state.routine.steps[state.stepIdx];
+    state.remaining = step.seconds;
+    state.running = true;
+    renderDrawer();
+    speakText(`Step ${state.stepIdx + 1}: ${step.name}. ${step.cue}`);
+  }
+
+  function nextStep(autoAdvance) {
+    if (state.stepIdx < state.routine.steps.length - 1) {
+      state.stepIdx++;
+      const step = state.routine.steps[state.stepIdx];
+      state.remaining = step.seconds;
+      state.running = true;
+      renderDrawer();
+      speakText(`Next up: ${step.name}. ${step.cue}`);
+    } else {
+      state.running = false;
+      clearInterval(state.timerId);
+      renderDrawer();
+      if (autoAdvance) {
+        speakText(`Wonderful job finishing ${state.routine.title}. Take a slow breath and enjoy how your body feels.`);
+      }
     }
   }
-  function nextStep() {
-    if (!run) return;
-    if (run.i >= run.r.steps.length - 1) return finishRun();
-    run.i++; run.left = run.r.steps[run.i].secs; run.paused = false;
-    chime("step"); drawStep(true);
+
+  function replayCurrentStep() {
+    const step = state.routine.steps[state.stepIdx];
+    speakText(`${step.name}. ${step.cue}`);
   }
-  function tickLoop() {
-    if (!run) return;
-    var now = performance.now();
-    if (run.last && !run.paused) {
-      var prevWhole = Math.ceil(run.left);
-      run.left -= (now - run.last) / 1000;
-      if (run.left <= 3.0 && Math.ceil(run.left) < prevWhole && run.left > 0.05) chime("tick");
-      if (run.left <= 0) { nextStep(); }
-      if (!run) return;
-      updateVisuals();
-    }
-    run.last = now;
-    run.timer = requestAnimationFrame(tickLoop);
+
+  function toggleTvMode() {
+    state.tvMode = !state.tvMode;
+    renderDrawer();
   }
-  function updateVisuals() {
-    if (!run) return;
-    var st = run.r.steps[run.i], el = $("#gc-time", player);
-    if (!el) return;
-    el.textContent = fmt(run.left);
-    var frac = Math.max(0, run.left / st.secs);
-    $("#gc-arc", player).setAttribute("stroke-dashoffset", String(CIRC * (1 - frac)));
-    var orb = $("#gc-orb", player), lbl = $("#gc-blbl", player), b = st.breath;
-    if (b === "cycle") {
-      var elapsed = st.secs - run.left, ph = elapsed % 14;
-      b = ph < 4 ? "in" : ph < 8 ? "hold" : "out";
-    }
-    if (b) {
-      lbl.textContent = b === "in" ? "Breathe in…" : b === "hold" ? "Hold…" : "Breathe out…";
-      orb.style.transform = b === "in" || b === "hold" ? "scale(1.25)" : "scale(.6)";
-    } else { lbl.textContent = run.paused ? "Paused" : ""; orb.style.transform = "scale(.6)"; }
-  }
-  function finishRun() {
-    var r = run.r;
-    if (run.timer) cancelAnimationFrame(run.timer);
-    var c = loadCoach();
-    c.sessions.push({ id: r.id || "ai", title: r.title, t: Date.now(), day: dayKey(), mins: totalMins(r) });
-    if (c.sessions.length > 500) c.sessions = c.sessions.slice(-500);
-    saveCoach(c);
-    run = null; lockOff();
-    chime("done"); confetti();
-    var msg = ENCOURAGE[Math.floor(Math.random() * ENCOURAGE.length)], s = streak();
-    speak("All done. " + msg.replace(/[^\w\s,.!'—-]/g, ""));
-    player.innerHTML =
-      '<div class="gc-done"><div class="gc-big">🎉</div>' +
-      '<h2 style="margin:10px 0 4px;font-size:1.6rem">' + esc(msg) + "</h2>" +
-      '<p style="color:#666B68;margin:0">You finished <b>' + esc(r.title) + "</b>" + (s > 1 ? " · " + s + "-day streak 🔥" : "") + "</p>" +
-      '<p style="font-weight:800;margin:20px 0 0">How do you feel now?</p>' +
-      '<div class="gc-moods">' + ["😌", "🙂", "😐", "😣"].map(function (m) { return '<button type="button" class="gc-mood">' + m + "</button>"; }).join("") + "</div>" +
-      '<button type="button" class="gc-btn" id="gc-fin" style="max-width:340px">Back to Coach</button></div>';
-    player.querySelectorAll(".gc-mood").forEach(function (b) {
-      b.onclick = function () {
-        player.querySelectorAll(".gc-mood").forEach(function (x) { x.classList.remove("gc-sel"); });
-        b.classList.add("gc-sel");
-        var c2 = loadCoach(); c2.sessions[c2.sessions.length - 1].mood = b.textContent; saveCoach(c2);
+
+  function renderDrawer() {
+    const backdrop = document.getElementById('gc-backdrop');
+    if (!backdrop) return;
+    backdrop.classList.toggle('open', state.open);
+    backdrop.classList.toggle('tv-mode', state.tvMode);
+
+    const sheet = document.getElementById('gc-sheet');
+    if (!sheet) return;
+
+    const step = state.routine.steps[state.stepIdx];
+    const isFinished =
+      state.tab === 'active' &&
+      !state.running &&
+      state.stepIdx === state.routine.steps.length - 1 &&
+      state.remaining <= 1;
+
+    sheet.innerHTML = `
+      <div class="gc-header">
+        <div class="gc-header-left">
+          ${renderAvatarHTML('sm')}
+          <div>
+            <div style="font-weight:800;font-size:1.02rem;line-height:1.15;">Gentle Coach &amp; Movement</div>
+            <div style="font-size:0.76rem;opacity:0.92;">One More Chance • ${state.tvMode ? 'TV Widescreen View' : 'Phone & TV Ready'}</div>
+          </div>
+        </div>
+        <div class="gc-header-actions">
+          <button type="button" class="gc-pill-btn ${state.tvMode ? 'active' : ''}" id="gc-tv-toggle" title="Switch to full-screen TV Workout View">
+            📺 ${state.tvMode ? 'Exit TV' : 'TV View'}
+          </button>
+          <button type="button" class="gc-close-btn" id="gc-close-btn" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="gc-body">
+        ${
+          state.tvMode
+            ? ''
+            : `<div class="gc-tabs">
+                <button type="button" class="gc-tab ${state.tab === 'routines' ? 'active' : ''}" id="gc-tab-routines">🌿 Routines &amp; Voice</button>
+                <button type="button" class="gc-tab ${state.tab === 'active' ? 'active' : ''}" id="gc-tab-active">▶ Guided Coach</button>
+              </div>`
+        }
+
+        ${
+          state.tab === 'routines' && !state.tvMode
+            ? `
+              <div style="margin-bottom:14px;">
+                ${ROUTINES.map(
+                  (r) => `
+                  <div class="gc-routine-card">
+                    <div class="gc-routine-top">
+                      <div>
+                        <div style="font-weight:800;font-size:1rem;color:#1F2421;">${r.title}</div>
+                        <div style="font-size:0.78rem;color:#666B68;margin-top:2px;">${r.tag}</div>
+                      </div>
+                      <span class="gc-badge">${r.duration}</span>
+                    </div>
+                    <div style="font-size:0.86rem;color:#444A47;line-height:1.4;">${r.summary}</div>
+                    <button type="button" class="gc-start-btn" data-start-routine="${r.id}">
+                      ▶ Start with Animated Coach
+                    </button>
+                  </div>
+                `
+                ).join('')}
+              </div>
+
+              <div class="gc-routine-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                  <strong style="font-size:0.95rem;">🔊 Coach Voice Guidance</strong>
+                  <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;font-weight:700;cursor:pointer;">
+                    <input type="checkbox" id="gc-voice-toggle" ${state.voiceEnabled ? 'checked' : ''} />
+                    <span>Read steps aloud</span>
+                  </label>
+                </div>
+                <div id="gc-voice-picker-slot"></div>
+              </div>
+            `
+            : `
+              <div class="gc-active-grid">
+                <!-- Left / Top: Animated Exercise Demonstration -->
+                <div class="gc-demo-box">
+                  <div class="gc-demo-stage">
+                    <span class="gc-demo-label">LIVE MOVE DEMO • STEP ${state.stepIdx + 1} OF ${state.routine.steps.length}</span>
+                    ${renderExerciseDemoSVG(step.anim)}
+                  </div>
+                  <div class="gc-posture-tip">✓ Form Focus: ${step.posture}</div>
+                </div>
+
+                <!-- Right / Bottom: Talking Coach Portrait + Timer + Cues -->
+                <div class="gc-coach-panel">
+                  ${renderAvatarHTML('lg')}
+                  <div style="font-size:0.78rem;font-weight:700;color:#78BE20;margin-top:10px;text-transform:uppercase;letter-spacing:0.04em;">
+                    ${state.routine.title}
+                  </div>
+                  <div class="gc-step-title">${isFinished ? 'Routine Complete!' : step.name}</div>
+                  <div class="gc-timer-num" id="gc-timer-display">${isFinished ? '0:00' : formatTime(state.remaining)}</div>
+                  <div class="gc-cue-text">${step.cue}</div>
+
+                  <div class="gc-controls">
+                    <button type="button" class="gc-ctrl-btn" id="gc-prev-btn" ${state.stepIdx === 0 ? 'disabled' : ''}>⏮ Prev</button>
+                    <button type="button" class="gc-ctrl-btn primary" id="gc-pause-btn">${state.running ? '⏸ Pause' : '▶ Resume'}</button>
+                    <button type="button" class="gc-ctrl-btn" id="gc-next-btn">Next ⏭</button>
+                  </div>
+
+                  <button type="button" class="gc-replay-btn" id="gc-replay-btn">
+                    🔊 Hear Coach Explain Move Again
+                  </button>
+                </div>
+              </div>
+            `
+        }
+      </div>
+    `;
+
+    // Bind events
+    const closeBtn = document.getElementById('gc-close-btn');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        state.open = false;
+        state.running = false;
+        stopSpeech();
+        renderDrawer();
       };
+    }
+
+    const tvBtn = document.getElementById('gc-tv-toggle');
+    if (tvBtn) {
+      tvBtn.onclick = () => {
+        if (!state.tvMode) state.tab = 'active';
+        toggleTvMode();
+      };
+    }
+
+    const tabR = document.getElementById('gc-tab-routines');
+    const tabA = document.getElementById('gc-tab-active');
+    if (tabR) tabR.onclick = () => { state.tab = 'routines'; renderDrawer(); };
+    if (tabA) tabA.onclick = () => { state.tab = 'active'; renderDrawer(); };
+
+    document.querySelectorAll('[data-start-routine]').forEach((btn) => {
+      btn.onclick = () => startRoutine(btn.getAttribute('data-start-routine'));
     });
-    $("#gc-fin", player).onclick = function () { player.classList.remove("gc-open"); player.innerHTML = ""; render(); };
+
+    const voiceChk = document.getElementById('gc-voice-toggle');
+    if (voiceChk) {
+      voiceChk.onchange = () => {
+        state.voiceEnabled = voiceChk.checked;
+        localStorage.setItem('leanne_coach_voice_on', state.voiceEnabled ? 'true' : 'false');
+        if (!state.voiceEnabled) stopSpeech();
+      };
+    }
+
+    const pickerSlot = document.getElementById('gc-voice-picker-slot');
+    if (pickerSlot && window.FamilyVoice && typeof window.FamilyVoice.renderPicker === 'function') {
+      window.FamilyVoice.renderPicker(pickerSlot, {
+        apiKey: getSavedApiKey(),
+        sampleText: "Hey Leanne! Take a slow, gentle breath with me—we'll go at your pace today."
+      });
+    }
+
+    const prevBtn = document.getElementById('gc-prev-btn');
+    const pauseBtn = document.getElementById('gc-pause-btn');
+    const nextBtn = document.getElementById('gc-next-btn');
+    const replayBtn = document.getElementById('gc-replay-btn');
+    if (prevBtn) prevBtn.onclick = prevStep;
+    if (pauseBtn) pauseBtn.onclick = togglePause;
+    if (nextBtn) nextBtn.onclick = () => nextStep(false);
+    if (replayBtn) replayBtn.onclick = replayCurrentStep;
   }
-  function confetti() {
-    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    var cols = ["#F37021", "#78BE20", "#FFD166", "#F497A9", "#FFFFFF"];
-    for (var i = 0; i < 70; i++) {
-      var d = document.createElement("div");
-      d.className = "gc-conf";
-      d.style.left = Math.random() * 100 + "vw";
-      d.style.background = cols[i % cols.length];
-      d.style.animationDuration = (1.8 + Math.random() * 1.8) + "s";
-      d.style.animationDelay = Math.random() * 0.4 + "s";
-      d.style.borderRadius = i % 3 ? "2px" : "50%";
-      document.body.appendChild(d);
-      setTimeout(function (n) { n.remove(); }.bind(null, d), 4200);
+
+  function init() {
+    injectStyles();
+
+    if (!document.getElementById('gc-fab')) {
+      const fab = document.createElement('button');
+      fab.id = 'gc-fab';
+      fab.type = 'button';
+      fab.className = 'gc-fab';
+      fab.innerHTML = `
+        <img class="gc-fab-avatar" src="./coach-avatar.png" alt="" onerror="this.style.display='none'" />
+        <span>Gentle Coach</span>
+      `;
+      fab.onclick = () => {
+        state.open = true;
+        renderDrawer();
+      };
+      document.body.appendChild(fab);
+    }
+
+    if (!document.getElementById('gc-backdrop')) {
+      const backdrop = document.createElement('div');
+      backdrop.id = 'gc-backdrop';
+      backdrop.className = 'gc-backdrop';
+      backdrop.innerHTML = `<div class="gc-sheet" id="gc-sheet"></div>`;
+      backdrop.onclick = (e) => {
+        if (e.target === backdrop) {
+          state.open = false;
+          state.running = false;
+          stopSpeech();
+          renderDrawer();
+        }
+      };
+      document.body.appendChild(backdrop);
+    }
+
+    // Subscribe to FamilyVoice speaking state so mouth & ring sync automatically
+    if (window.FamilyVoice && typeof window.FamilyVoice.onSpeakingChange === 'function') {
+      window.FamilyVoice.onSpeakingChange((isSpeaking) => {
+        state.speaking = isSpeaking;
+        if (isSpeaking) startMouthMotion();
+        else stopMouthMotion();
+      });
     }
   }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && run) lockOn(); });
 
-  /* ---------- Tab 2: Gemini AI Trainer ---------- */
-  function renderAI() {
-    var key = getApiKey();
-    var html = "";
-    if (!key) {
-      html += '<div class="gc-note">🔑 To use the AI Trainer, add your Gemini API key in <b>⚙ Settings</b> (top-right of the home screen). The 🌿 Routines tab works fully offline without it.</div>' +
-        '<button type="button" class="gc-btn2" id="gc-tosettings">Open Settings</button>';
-    }
-    html += '<div class="gc-sec" style="margin-top:4px">What would feel good today?</div>' +
-      '<div class="gc-chips">' + AI_CHIPS.map(function (c) { return '<button type="button" class="gc-chip' + (aiState.focus.indexOf(c) > -1 ? " gc-sel" : "") + '">' + esc(c) + "</button>"; }).join("") + "</div>" +
-      '<div class="gc-sec">How much energy do you have?</div>' +
-      '<div class="gc-row">' + ["Very Low", "Gentle", "Ready to Move"].map(function (e) { return '<button type="button" class="gc-seg gc-en' + (aiState.energy === e ? " gc-sel" : "") + '">' + e + "</button>"; }).join("") + "</div>" +
-      '<div class="gc-sec">How long?</div>' +
-      '<div class="gc-row">' + [3, 5, 10].map(function (m) { return '<button type="button" class="gc-seg gc-min' + (aiState.mins === m ? " gc-sel" : "") + '" data-m="' + m + '">' + m + " min</button>"; }).join("") + "</div>" +
-      '<textarea class="gc-ta" id="gc-feel" rows="3" placeholder="Tell me how you\'re feeling… e.g. &quot;slept badly, lower back is tight, want something I can do in the kitchen&quot;"></textarea>' +
-      '<button type="button" class="gc-btn" id="gc-gen"' + (key && !aiState.loading ? "" : " disabled") + ">" + (aiState.loading ? '<span class="gc-spin"></span>Creating your routine…' : "✨ Create My Gentle Routine") + "</button>" +
-      (aiState.error ? '<div class="gc-note gc-err">' + esc(aiState.error) + "</div>" : "") +
-      '<div id="gc-plan-box"></div>' +
-      '<div class="gc-note" style="margin-top:6px">AI suggestions are general wellness ideas, not medical advice. Skip anything uncomfortable, and check with your practitioner about new exercise. 💛</div>';
-    body.innerHTML = html;
-    var feel = $("#gc-feel", body); feel.value = aiState.feel || ""; feel.oninput = function () { aiState.feel = feel.value; };
-    var ts = $("#gc-tosettings", body);
-    if (ts) ts.onclick = function () { closeCoach(); if (typeof window.openView === "function") window.openView("settings"); };
-    body.querySelectorAll(".gc-chip").forEach(function (b) {
-      b.onclick = function () { var t = b.textContent, k = aiState.focus.indexOf(t); if (k > -1) aiState.focus.splice(k, 1); else aiState.focus.push(t); b.classList.toggle("gc-sel"); };
-    });
-    body.querySelectorAll(".gc-en").forEach(function (b) { b.onclick = function () { aiState.energy = b.textContent; body.querySelectorAll(".gc-en").forEach(function (x) { x.classList.toggle("gc-sel", x === b); }); }; });
-    body.querySelectorAll(".gc-min").forEach(function (b) { b.onclick = function () { aiState.mins = +b.getAttribute("data-m"); body.querySelectorAll(".gc-min").forEach(function (x) { x.classList.toggle("gc-sel", x === b); }); }; });
-    $("#gc-gen", body).onclick = generate;
-    if (aiState.plan) renderPlan();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
   }
-
-  function recentContext() {
-    try {
-      var d = JSON.parse(localStorage.getItem(APP_KEY) || "{}"), c = (d.checkins || [])[0];
-      if (!c) return "";
-      return "Her most recent check-in (" + c.date + "): energy " + c.energy + "/10, sleep " + c.sleep + "/10" + (c.symptoms && c.symptoms.length ? ", noted: " + c.symptoms.join(", ") : "") + ".";
-    } catch (e) { return ""; }
-  }
-
-  function generate() {
-    var key = getApiKey();
-    if (!key) return;
-    if (!navigator.onLine) { aiState.error = "You're offline right now — the 🌿 Routines tab works without internet."; renderAI(); return; }
-    aiState.loading = true; aiState.error = ""; aiState.plan = null; renderAI();
-    var prompt =
-      "You are a warm, encouraging gentle-movement coach for Leanne, a woman in midlife who prefers calm, safe, low-impact routines. " +
-      "Create ONE routine of about " + aiState.mins + " minutes total. Energy level: " + aiState.energy + ". " +
-      (aiState.focus.length ? "Focus areas: " + aiState.focus.join(", ") + ". " : "") +
-      (aiState.feel ? "In her own words: \"" + aiState.feel + "\". " : "") + recentContext() + " " +
-      "Rules: low-impact, no floor work unless she asks, chair or counter support where helpful, simple everyday language, no medical claims, " +
-      "each step 15-90 seconds, 4-9 steps, cue is 1-2 short friendly sentences telling exactly what to do. Use breath:'in'|'out'|'hold'|'cycle' only for pure breathing steps, otherwise omit it. " +
-      "Respond ONLY with JSON: {\"title\":string,\"emoji\":string,\"intro\":string,\"steps\":[{\"name\":string,\"cue\":string,\"secs\":number,\"breath\"?:string}],\"closing\":string}";
-    fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.8, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } }
-      })
-    })
-      .then(function (res) {
-        return res.json().then(function (j) {
-          if (!res.ok) throw new Error((j.error && j.error.message) || "Request failed (" + res.status + ")");
-          return j;
-        });
-      })
-      .then(function (j) {
-        var txt = (((j.candidates || [])[0] || {}).content || {}).parts;
-        txt = txt ? txt.map(function (p) { return p.text || ""; }).join("") : "";
-        var m = txt.match(/\{[\s\S]*\}/);
-        var plan = JSON.parse(m ? m[0] : txt);
-        plan.steps = (plan.steps || []).filter(function (s) { return s && s.name; }).map(function (s) {
-          var o = { name: String(s.name), cue: String(s.cue || ""), secs: Math.min(180, Math.max(10, Math.round(+s.secs || 30))) };
-          if (["in", "out", "hold", "cycle"].indexOf(s.breath) > -1) o.breath = s.breath;
-          return o;
-        });
-        if (!plan.steps.length) throw new Error("empty");
-        plan.title = plan.title || "My Gentle Routine";
-        plan.emoji = plan.emoji || "✨";
-        plan.color = "#78BE20";
-        plan.sub = aiState.focus.join(", ") || "Made just for you";
-        plan.id = "ai";
-        aiState.plan = plan;
-      })
-      .catch(function (err) {
-        var msg = String(err && err.message || err);
-        aiState.error = /API key|API_KEY|permission|403|400/i.test(msg)
-          ? "The AI key didn't work — double-check it in ⚙ Settings. (" + msg.slice(0, 120) + ")"
-          : msg === "empty" || /JSON/i.test(msg) ? "The coach got a little tongue-tied. Tap Create again. 🙂"
-          : "Couldn't reach the AI right now. Try again in a moment. (" + msg.slice(0, 120) + ")";
-      })
-      .then(function () { aiState.loading = false; if (curTab === "ai") renderAI(); });
-  }
-
-  function renderPlan() {
-    var p = aiState.plan, box = $("#gc-plan-box", body);
-    if (!p || !box) return;
-    box.innerHTML =
-      '<div class="gc-plan"><h3>' + esc(p.emoji) + " " + esc(p.title) + "</h3>" +
-      '<small style="color:#666B68">' + totalMins(p) + " min · " + p.steps.length + " steps</small>" +
-      (p.intro ? '<p style="margin:10px 0 0;line-height:1.45">' + esc(p.intro) + "</p>" : "") +
-      "<ol>" + p.steps.map(function (s) { return "<li><b>" + esc(s.name) + "</b> <small style='color:#666B68'>(" + fmt(s.secs) + "s)</small><br>" + esc(s.cue) + "</li>"; }).join("") + "</ol>" +
-      (p.closing ? '<p style="margin:0 0 12px;font-weight:700;color:#46780C">' + esc(p.closing) + "</p>" : "") +
-      '<button type="button" class="gc-btn" id="gc-play">▶ Start Guided Timer</button>' +
-      '<button type="button" class="gc-btn2" id="gc-save">⭐ Save to My Routines</button></div>';
-    $("#gc-play", box).onclick = function () { startRun(p); };
-    $("#gc-save", box).onclick = function () {
-      var c = loadCoach(), copy = JSON.parse(JSON.stringify(p));
-      copy.id = "saved-" + Date.now(); c.saved.unshift(copy); c.saved = c.saved.slice(0, 20); saveCoach(c);
-      this.textContent = "✓ Saved — find it in 🌿 Routines"; this.disabled = true;
-    };
-    box.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  /* Escape key closes on desktop */
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && ov.classList.contains("gc-open")) { if (run) { if (confirm("End this routine early?")) stopRun(); } else closeCoach(); } });
 })();
