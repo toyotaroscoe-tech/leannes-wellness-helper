@@ -1,10 +1,19 @@
-const CACHE_NAME = 'leanne-wellness-v6';
+const CACHE_NAME = 'leanne-wellness-v9';
 const ASSETS = [
   './',
   './index.html',
   './coach.js',
+  './coach-ui.js',
+  './coach-3d.js',
   './voice.js',
+  './nutrition.js',
   './coach-avatar.png',
+  './coach-3d.glb',
+  './anims/Talking.fbx',
+  './anims/Head Nod Yes.fbx',
+  './anims/Arm Stretching.fbx',
+  './anims/Squat.fbx',
+  './anims/Clapping.fbx',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -13,15 +22,17 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(ASSETS.map((u) => cache.add(u))))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
