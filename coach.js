@@ -1,6 +1,6 @@
 // coach.js — Gentle Coach & Movement Add-on for Leanne's Wellness Helper
 // Features:
-// 1. Live Talking Avatar (blinking, gentle breathing motion, real-time lip-sync mouth movement + equalizer)
+// 1. Clean Portrait Animation (expressive speaking ring, audio-reactive glow, live equalizer & subtle tilt—no misaligned face overlay)
 // 2. Animated Exercise Demonstrations (step-by-step moving SVG coach figure for every movement)
 // 3. TV Workout Mode (full-screen split-view layout built for casting to a living room TV)
 // 4. Hybrid Voice Integration via window.FamilyVoice (with offline fallback)
@@ -194,9 +194,7 @@
     running: false,
     timerId: null,
     voiceEnabled: localStorage.getItem('leanne_coach_voice_on') !== 'false',
-    speaking: false,
-    mouthOpen: 0,
-    mouthTimerId: null
+    speaking: false
   };
 
   function injectStyles() {
@@ -231,6 +229,7 @@
         height: 38px;
         border-radius: 50%;
         object-fit: cover;
+        object-position: center 18%;
         border: 2px solid #78BE20;
         background: #FFF;
       }
@@ -261,7 +260,7 @@
         transition: all 0.2s ease;
       }
 
-      /* TV Workout Mode — Full-screen widescreen layout for casting to TV */
+      /* TV Workout Mode */
       .gc-backdrop.tv-mode {
         align-items: stretch;
         background: #121614;
@@ -326,7 +325,7 @@
         cursor: pointer;
       }
 
-      /* Animated Talking Coach Portrait */
+      /* Clean Coach Portrait Stage (Zero distortion, smooth ring & voice glow) */
       .gc-avatar-stage {
         position: relative;
         display: inline-flex;
@@ -336,20 +335,20 @@
         flex-shrink: 0;
       }
       .gc-avatar-stage.sm { width: 48px; height: 48px; }
-      .gc-avatar-stage.lg { width: 118px; height: 118px; }
-      .gc-backdrop.tv-mode .gc-avatar-stage.lg { width: 170px; height: 170px; }
+      .gc-avatar-stage.lg { width: 122px; height: 122px; }
+      .gc-backdrop.tv-mode .gc-avatar-stage.lg { width: 175px; height: 175px; }
 
       .gc-avatar-ring {
         position: absolute;
-        inset: -4px;
+        inset: -5px;
         border-radius: 50%;
         border: 3px solid #78BE20;
-        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        transition: box-shadow 0.2s ease, border-color 0.2s ease;
+        pointer-events: none;
       }
       .gc-avatar-stage.speaking .gc-avatar-ring {
         border-color: #A3E635;
-        box-shadow: 0 0 0 6px rgba(120, 190, 32, 0.28);
-        animation: gcPulseRing 1s infinite ease-in-out;
+        animation: gcSpeakingGlow 1.1s infinite ease-in-out;
       }
       .gc-avatar-wrap {
         width: 100%;
@@ -358,56 +357,38 @@
         overflow: hidden;
         position: relative;
         background: #FFF;
-        animation: gcCoachBreathe 4.2s infinite ease-in-out;
-      }
-      .gc-avatar-stage.speaking .gc-avatar-wrap {
-        animation: gcCoachTalkBob 0.55s infinite ease-in-out;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.12);
       }
       .gc-avatar-img {
         width: 100%;
         height: 100%;
         object-fit: cover;
+        object-position: center 18%;
         display: block;
-      }
-      /* Interactive Facial Overlay (Blinking + Lip-Sync Mouth Overlay) */
-      .gc-face-overlay {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        pointer-events: none;
-      }
-      .gc-eyelid {
-        fill: #E7B392;
-        opacity: 0;
-        animation: gcBlink 5.4s infinite;
-      }
-      .gc-mouth-group {
-        transform-origin: 50% 63.5%;
-        transition: transform 0.06s linear;
       }
       .gc-eq-badge {
         position: absolute;
-        bottom: -6px;
+        bottom: -8px;
         left: 50%;
         transform: translateX(-50%);
         background: #1F2421;
         color: #FFFFFF;
         border: 1.5px solid #78BE20;
         border-radius: 999px;
-        padding: 2px 9px;
-        font-size: 0.7rem;
+        padding: 3px 10px;
+        font-size: 0.72rem;
         font-weight: 700;
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: 5px;
         white-space: nowrap;
+        box-shadow: 0 3px 8px rgba(0,0,0,0.2);
       }
       .gc-eq-bars {
         display: inline-flex;
         align-items: flex-end;
         gap: 2px;
-        height: 10px;
+        height: 11px;
       }
       .gc-eq-bars span {
         width: 2.5px;
@@ -415,29 +396,22 @@
         background: #78BE20;
         border-radius: 2px;
       }
-      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(1) { animation: gcEq 0.45s infinite alternate; }
-      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(2) { animation: gcEq 0.32s 0.1s infinite alternate; }
-      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(3) { animation: gcEq 0.4s 0.2s infinite alternate; }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(1) { animation: gcEq 0.42s infinite alternate; }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(2) { animation: gcEq 0.30s 0.08s infinite alternate; }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(3) { animation: gcEq 0.38s 0.16s infinite alternate; }
+      .gc-avatar-stage.speaking .gc-eq-bars span:nth-child(4) { animation: gcEq 0.34s 0.04s infinite alternate; }
 
-      @keyframes gcPulseRing {
-        0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.05); }
-      }
-      @keyframes gcCoachBreathe {
-        0%, 100% { transform: translateY(0) scale(1); }
-        50% { transform: translateY(-1.5px) scale(1.015); }
-      }
-      @keyframes gcCoachTalkBob {
-        0%, 100% { transform: translateY(0) rotate(0deg); }
-        50% { transform: translateY(-2px) rotate(0.6deg); }
-      }
-      @keyframes gcBlink {
-        0%, 92%, 100% { opacity: 0; }
-        94%, 97% { opacity: 0.88; }
+      @keyframes gcSpeakingGlow {
+        0%, 100% {
+          box-shadow: 0 0 0 3px rgba(120, 190, 32, 0.30), 0 0 14px rgba(243, 112, 33, 0.25);
+        }
+        50% {
+          box-shadow: 0 0 0 8px rgba(163, 230, 53, 0.22), 0 0 22px rgba(243, 112, 33, 0.45);
+        }
       }
       @keyframes gcEq {
         0% { height: 3px; }
-        100% { height: 10px; }
+        100% { height: 11px; }
       }
 
       /* Body & Cards */
@@ -533,7 +507,7 @@
       }
       .gc-demo-stage {
         width: 100%;
-        height: 185px;
+        height: 190px;
         background: radial-gradient(circle at 50% 85%, #EEF7E1 0%, #F9F8F4 72%);
         border-radius: 16px;
         display: flex;
@@ -751,28 +725,17 @@
 
   function renderAvatarHTML(sizeClass) {
     const isSpeaking = state.speaking;
-    const mouthScaleY = isSpeaking ? (0.35 + state.mouthOpen * 1.15).toFixed(2) : '0.18';
     return `
       <div class="gc-avatar-stage ${sizeClass} ${isSpeaking ? 'speaking' : ''}">
         <div class="gc-avatar-ring"></div>
         <div class="gc-avatar-wrap">
           <img class="gc-avatar-img" src="./coach-avatar.png" alt="Coach" onerror="this.style.display='none'" />
-          <svg class="gc-face-overlay" viewBox="0 0 100 100" aria-hidden="true">
-            <!-- Natural Eyelid Blink Overlay -->
-            <ellipse class="gc-eyelid" cx="43.5" cy="46.5" rx="4.2" ry="2.6" />
-            <ellipse class="gc-eyelid" cx="56.5" cy="46.5" rx="4.2" ry="2.6" />
-            <!-- Lip-Sync Mouth Overlay -->
-            <g class="gc-mouth-group" style="transform: scaleY(${mouthScaleY});">
-              <ellipse cx="50" cy="63.5" rx="4.6" ry="2.4" fill="#8C362C" opacity="${isSpeaking ? '0.72' : '0'}" />
-              <ellipse cx="50" cy="64.2" rx="3.1" ry="1.2" fill="#E68A7E" opacity="${isSpeaking ? '0.65' : '0'}" />
-            </g>
-          </svg>
         </div>
         ${
           sizeClass === 'lg'
             ? `<div class="gc-eq-badge">
-                <span class="gc-eq-bars"><span></span><span></span><span></span></span>
-                <span>${isSpeaking ? 'Speaking…' : 'Ready'}</span>
+                <span class="gc-eq-bars"><span></span><span></span><span></span><span></span></span>
+                <span>${isSpeaking ? 'Coach Speaking' : 'With You'}</span>
               </div>`
             : ''
         }
@@ -786,7 +749,6 @@
     const crossLeg = animType === 'hiprelease';
     return `
       <svg class="anim-${animType || 'breathe'}" width="100%" height="100%" viewBox="0 0 200 175" aria-label="Movement demonstration">
-        <!-- Floor Line -->
         <line x1="25" y1="158" x2="175" y2="158" stroke="#CBD5C0" stroke-width="3" stroke-linecap="round" />
 
         ${
@@ -800,11 +762,9 @@
             : ''
         }
 
-        <!-- Breathing Aura Ring -->
         <circle class="fig-breath-ring" cx="100" cy="84" r="34" fill="none" stroke="#78BE20" stroke-width="3" stroke-dasharray="6 5" />
 
         <g class="fig-body-all">
-          <!-- Legs -->
           <g class="fig-leg-l">
             <path d="${showChair ? 'M92 116 L116 116 L116 155' : 'M92 116 L86 155'}" stroke="#1F2421" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
           </g>
@@ -818,13 +778,10 @@
             }" stroke="#38423B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
           </g>
 
-          <!-- Torso & Arms & Head -->
           <g class="fig-torso">
-            <!-- Jacket / Torso in Signature Orange & Lime -->
             <rect x="86" y="68" width="28" height="50" rx="13" fill="#F37021" />
             <line x1="100" y1="71" x2="100" y2="115" stroke="#78BE20" stroke-width="3" />
 
-            <!-- Left Arm -->
             <g class="fig-arm-l">
               <path d="${
                 showWall
@@ -838,7 +795,6 @@
               }" r="4.5" fill="#E7B392" />
             </g>
 
-            <!-- Right Arm -->
             <g class="fig-arm-r">
               <path d="${
                 showWall
@@ -852,10 +808,8 @@
               }" r="4.5" fill="#E7B392" />
             </g>
 
-            <!-- Head -->
             <g class="fig-head">
               <circle cx="100" cy="48" r="14" fill="#E7B392" />
-              <!-- Blonde Ponytail & Visor Accent -->
               <path d="M86 46 C86 35, 114 35, 114 46" fill="#E8C97A" />
               <circle cx="85" cy="43" r="5" fill="#E8C97A" />
               <path d="M88 42 H113" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" />
@@ -866,45 +820,13 @@
     `;
   }
 
-  function startMouthMotion() {
-    stopMouthMotion();
-    state.mouthTimerId = setInterval(() => {
-      if (!state.speaking) {
-        state.mouthOpen = 0;
-        updateAvatarDOM();
-        return;
-      }
-      // Natural syllabic cadence between 0.15 and 0.95
-      state.mouthOpen = 0.15 + Math.random() * 0.8;
-      updateAvatarDOM();
-    }, 95);
-  }
-
-  function stopMouthMotion() {
-    if (state.mouthTimerId) {
-      clearInterval(state.mouthTimerId);
-      state.mouthTimerId = null;
-    }
-    state.mouthOpen = 0;
-    updateAvatarDOM();
-  }
-
   function updateAvatarDOM() {
     document.querySelectorAll('.gc-avatar-stage').forEach((stage) => {
       stage.classList.toggle('speaking', state.speaking);
-      const mouth = stage.querySelector('.gc-mouth-group');
-      const ellipses = stage.querySelectorAll('.gc-mouth-group ellipse');
-      if (mouth) {
-        const scaleY = state.speaking ? (0.35 + state.mouthOpen * 1.15).toFixed(2) : '0.18';
-        mouth.style.transform = `scaleY(${scaleY})`;
-      }
-      ellipses.forEach((el, idx) => {
-        el.setAttribute('opacity', state.speaking ? (idx === 0 ? '0.72' : '0.65') : '0');
-      });
     });
     const eqText = document.querySelector('.gc-eq-badge span:last-child');
     if (eqText) {
-      eqText.textContent = state.speaking ? 'Speaking…' : 'Ready';
+      eqText.textContent = state.speaking ? 'Coach Speaking' : 'With You';
     }
   }
 
@@ -933,11 +855,11 @@
         u.rate = 0.95;
         u.onstart = () => {
           state.speaking = true;
-          startMouthMotion();
+          updateAvatarDOM();
         };
         u.onend = u.onerror = () => {
           state.speaking = false;
-          stopMouthMotion();
+          updateAvatarDOM();
         };
         window.speechSynthesis.speak(u);
       } catch (_) {}
@@ -953,7 +875,7 @@
       } catch (_) {}
     }
     state.speaking = false;
-    stopMouthMotion();
+    updateAvatarDOM();
   }
 
   function formatTime(sec) {
@@ -1118,7 +1040,6 @@
             `
             : `
               <div class="gc-active-grid">
-                <!-- Left / Top: Animated Exercise Demonstration -->
                 <div class="gc-demo-box">
                   <div class="gc-demo-stage">
                     <span class="gc-demo-label">LIVE MOVE DEMO • STEP ${state.stepIdx + 1} OF ${state.routine.steps.length}</span>
@@ -1127,10 +1048,9 @@
                   <div class="gc-posture-tip">✓ Form Focus: ${step.posture}</div>
                 </div>
 
-                <!-- Right / Bottom: Talking Coach Portrait + Timer + Cues -->
                 <div class="gc-coach-panel">
                   ${renderAvatarHTML('lg')}
-                  <div style="font-size:0.78rem;font-weight:700;color:#78BE20;margin-top:10px;text-transform:uppercase;letter-spacing:0.04em;">
+                  <div style="font-size:0.78rem;font-weight:700;color:#78BE20;margin-top:12px;text-transform:uppercase;letter-spacing:0.04em;">
                     ${state.routine.title}
                   </div>
                   <div class="gc-step-title">${isFinished ? 'Routine Complete!' : step.name}</div>
@@ -1153,7 +1073,6 @@
       </div>
     `;
 
-    // Bind events
     const closeBtn = document.getElementById('gc-close-btn');
     if (closeBtn) {
       closeBtn.onclick = () => {
@@ -1243,12 +1162,10 @@
       document.body.appendChild(backdrop);
     }
 
-    // Subscribe to FamilyVoice speaking state so mouth & ring sync automatically
     if (window.FamilyVoice && typeof window.FamilyVoice.onSpeakingChange === 'function') {
       window.FamilyVoice.onSpeakingChange((isSpeaking) => {
         state.speaking = isSpeaking;
-        if (isSpeaking) startMouthMotion();
-        else stopMouthMotion();
+        updateAvatarDOM();
       });
     }
   }
