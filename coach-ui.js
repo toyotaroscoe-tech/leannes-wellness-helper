@@ -209,7 +209,7 @@
         border-radius: 14px;
         overflow: hidden;
         background: #FFFFFF;
-        transform-origin: center 22%;
+        transform-origin: center 45%;
       }
       #coach-portrait-inner.speaking-motion {
         animation: coach-head-talk 1.5s ease-in-out infinite;
@@ -226,14 +226,14 @@
       }
       #coach-mouth-cavity {
         position: absolute;
-        left: 50%;
-        top: 28.8%;
-        width: 22px;
-        height: 8px;
+        left: 48.2%;
+        top: 63.2%;
+        width: 11%;
+        height: 3.8%;
         transform: translate(-50%, -50%) scaleY(0);
-        border-radius: 40% 40% 50% 50%;
+        border-radius: 38% 38% 52% 52%;
         background: radial-gradient(ellipse at 50% 35%, #5c1d1a 0%, #360e0c 75%, #240807 100%);
-        box-shadow: inset 0 1.5px 2px rgba(255, 248, 245, 0.65);
+        box-shadow: inset 0 1px 1.5px rgba(255, 248, 245, 0.65);
         opacity: 0;
         pointer-events: none;
         z-index: 2;
@@ -249,9 +249,9 @@
         display: block;
         z-index: 3;
         pointer-events: none;
-        clip-path: polygon(38% 28.2%, 62% 28.2%, 60% 41%, 50% 43.5%, 40% 41%);
-        -webkit-mask-image: radial-gradient(ellipse 14% 9% at 50% 34.5%, #000 58%, transparent 100%);
-        mask-image: radial-gradient(ellipse 14% 9% at 50% 34.5%, #000 58%, transparent 100%);
+        clip-path: polygon(38% 62.5%, 59% 62.5%, 57% 81%, 48.2% 84%, 40% 81%);
+        -webkit-mask-image: radial-gradient(ellipse 11% 11% at 48.2% 72%, #000 56%, transparent 100%);
+        mask-image: radial-gradient(ellipse 11% 11% at 48.2% 72%, #000 56%, transparent 100%);
         will-change: transform;
       }
       #coach-talk-video {
@@ -483,8 +483,8 @@
 
     if (jaw && cavity) {
       if (speaking && !videoReady) {
-        const dropPx = Math.min(5.5, clamped * 9.5);
-        const squeezeX = 1 - Math.min(0.03, clamped * 0.04);
+        const dropPx = Math.min(5.0, clamped * 8.5);
+        const squeezeX = 1 - Math.min(0.025, clamped * 0.035);
         jaw.style.transform = `translateY(${dropPx.toFixed(2)}px) scaleX(${squeezeX.toFixed(3)})`;
         cavity.style.opacity = Math.min(0.88, clamped * 1.45).toFixed(2);
         cavity.style.transform = `translate(-50%, -50%) scaleY(${Math.min(1.15, clamped * 1.75).toFixed(2)})`;
