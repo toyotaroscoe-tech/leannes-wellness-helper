@@ -5,6 +5,7 @@
   const VOICE_NAME_KEY = 'family_app_voice_name';
   const USE_GEMINI_KEY = 'family_app_use_gemini_voice';
   const RATE_KEY = 'family_app_voice_rate';
+  const TTS_COOLDOWN_KEY = 'gemini_tts_cooldown_until';
 
   const GEMINI_VOICES = [
     { id: 'Aoede', label: 'Aoede (Warm & Natural Female)' },
@@ -18,8 +19,6 @@
 
   const TTS_MODELS = [
     'gemini-3.8-flash-tts',
-    'gemini-3.8-flash-lite-tts',
-    'gemini-3.1-flash-tts-preview',
     'gemini-2.5-flash-preview-tts'
   ];
 
@@ -31,9 +30,6 @@
   let lastStatus = '';
   const levelListeners = new Set();
 
-  /* ==========================================================================
-   * Local IndexedDB Audio Cache (Aoede / Leda Offline & Quota-Saving Playback)
-   * ========================================================================== */
   const AudioCache = {
     dbPromise: null,
     open() {
@@ -54,7 +50,7 @@
     },
     async keyFor(voiceName, text) {
       const raw = `${voiceName}::${String(text || '').trim().toLowerCase()}`;
-      if (crypto?.subtle) {
+      if (crypto && crypto.subtle) {
         const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
         return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
       }
@@ -67,7 +63,7 @@
         return await new Promise((resolve) => {
           const tx = db.transaction('clips', 'readonly');
           const req = tx.objectStore('clips').get(id);
-          req.onsuccess = () => resolve(req.result?.blob || null);
+          req.onsuccess = () => resolve(req.result ? req.result.blob : null);
           req.onerror = () => resolve(null);
         });
       } catch (e) {
@@ -138,6 +134,7 @@
   function setApiKey(raw) {
     const check = validateKey(raw);
     localStorage.setItem(STORAGE_KEY, check.key);
+    localStorage.removeItem(TTS_COOLDOWN_KEY);
     normalizeVoiceName(localStorage.getItem(VOICE_NAME_KEY));
     if (check.ok) {
       localStorage.setItem(USE_GEMINI_KEY, 'true');
@@ -245,27 +242,11 @@
     return new Blob([bytes], { type: mimeType });
   }
 
-  async function discoverTtsModels(apiKey) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-      if (!res.ok) return [];
-      const json = await res.json();
-      return (json.models || [])
-        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-        .map((m) => String(m.name || '').replace(/^models\//, ''))
-        .filter((name) => /tts/i.test(name) && !/pro-tts/i.test(name));
-    } catch (e) {
-      return [];
-    }
-  }
-
   async function fetchGeminiAudioBlob(text, apiKey, requestedVoice) {
     const errors = [];
     const safeVoice = normalizeVoiceName(requestedVoice);
-    const discovered = await discoverTtsModels(apiKey);
-    const candidateModels = Array.from(new Set([...TTS_MODELS, ...discovered]));
 
-    for (const model of candidateModels) {
+    for (const model of TTS_MODELS) {
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const body = {
@@ -292,14 +273,19 @@
           let errMsg = `HTTP ${res.status}`;
           try {
             const errJson = await res.json();
-            if (errJson?.error?.message) errMsg = `${res.status}: ${errJson.error.message}`;
+            if (errJson && errJson.error && errJson.error.message) errMsg = `${res.status}: ${errJson.error.message}`;
           } catch (e) {}
+
+          if (res.status === 429) {
+            localStorage.setItem(TTS_COOLDOWN_KEY, String(Date.now() + 15 * 60 * 1000));
+            throw new Error('Gemini free-tier daily voice limit (10/day) reached. Playing device voice automatically.');
+          }
           errors.push(`${model}: ${errMsg}`);
           continue;
         }
 
         const json = await res.json();
-        const parts = json?.candidates?.[0]?.content?.parts || [];
+        const parts = (json && json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts) || [];
         const audioPart = parts.find((p) => p.inlineData && p.inlineData.data);
         if (!audioPart) {
           errors.push(`${model}: returned no audio data.`);
@@ -316,6 +302,7 @@
         }
         return { blob: base64ToBlob(b64, mime || 'audio/wav'), model, voiceName: safeVoice };
       } catch (err) {
+        if (err && String(err.message).includes('daily voice limit')) throw err;
         errors.push(`${model}: ${err.message || err}`);
       }
     }
@@ -435,7 +422,6 @@
     const check = validateKey(getApiKey());
     const useGemini = check.ok && localStorage.getItem(USE_GEMINI_KEY) !== 'false';
 
-    // 1. Check local IndexedDB cache first (works offline & saves Gemini TTS quota)
     const cachedBlob = await AudioCache.get(voiceName, cleanText);
     if (cachedBlob) {
       lastError = '';
@@ -445,8 +431,10 @@
       return;
     }
 
-    // 2. Fetch fresh neural voice from Google AI Studio and cache it locally
-    if (useGemini && navigator.onLine) {
+    const cooldownUntil = Number(localStorage.getItem(TTS_COOLDOWN_KEY) || '0');
+    const inCooldown = !opts.forceRetry && Date.now() < cooldownUntil;
+
+    if (useGemini && navigator.onLine && !inCooldown) {
       try {
         const { blob, model } = await fetchGeminiAudioBlob(cleanText, check.key, voiceName);
         await AudioCache.set(voiceName, cleanText, blob);
@@ -459,12 +447,14 @@
         lastError = err.message || String(err);
         if (typeof opts.onStatus === 'function') opts.onStatus({ ok: false, message: lastError });
       }
+    } else if (inCooldown) {
+      lastError = 'Gemini daily voice limit reached (10/day). Using device voice fallback.';
+      if (typeof opts.onStatus === 'function') opts.onStatus({ ok: false, message: lastError });
     } else if (!check.ok && check.key) {
       lastError = check.reason;
       if (typeof opts.onStatus === 'function') opts.onStatus({ ok: false, message: lastError });
     }
 
-    // 3. Fallback to device neural speech
     speakOffline(cleanText, rate, opts.onEnd);
   }
 
@@ -543,6 +533,7 @@
         }
         speak("Hi Leanne! I'm your wellness coach. Take a gentle breath in, and let's have a wonderful day.", {
           voiceName: activeVoice,
+          forceRetry: true,
           onStatus: (st) => {
             if (!diagBox) return;
             diagBox.style.display = 'block';
