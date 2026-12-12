@@ -427,7 +427,7 @@
       <div class="coach-card" style="margin-bottom:0; border:1.5px solid #F37021;">
         <div style="font-weight:800; font-size:0.92rem; color:#D95B10; margin-bottom:6px;">Gemini API Key (Unlocks Warm AI Voice)</div>
         <div style="display:flex; gap:6px; margin-bottom:8px;">
-          <input type="text" id="coach-drawer-apikey" value="${escapeHtml(savedKey)}" placeholder="Paste AIza... or AQ... Gemini key" autocomplete="off" spellcheck="false" style="flex:1; margin:0; padding:8px 10px; border-radius:10px; border:1px solid #DCD9D0; font-size:0.86rem;" />
+          <input type="password" id="coach-drawer-apikey" value="${escapeHtml(savedKey)}" placeholder="Paste AIza... or AQ... Gemini key" autocomplete="off" spellcheck="false" style="flex:1; margin:0; padding:8px 10px; border-radius:10px; border:1px solid #DCD9D0; font-size:0.86rem;" />
           <button type="button" id="coach-drawer-savekey" class="coach-ctrl primary" style="flex:0 0 auto; padding:8px 14px;">Save</button>
         </div>
         <div id="coach-key-feedback" style="display:none; font-size:0.78rem; padding:7px 10px; border-radius:9px; margin-bottom:8px; line-height:1.35;"></div>
@@ -446,7 +446,10 @@
         if (window.FamilyVoice && typeof window.FamilyVoice.setApiKey === 'function') {
           result = window.FamilyVoice.setApiKey(raw);
           const inp = document.getElementById('coach-drawer-apikey');
-          if (inp) inp.value = result.key;
+          if (inp) {
+            inp.value = result.key;
+            inp.type = 'password';
+          }
         } else {
           const clean = raw.trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
           localStorage.setItem('gemini_api_key', clean);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leanne-wellness-v22';
+const CACHE_NAME = 'leanne-wellness-v23';
 const ASSETS = [
   './',
   './index.html',
