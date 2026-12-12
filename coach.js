@@ -791,37 +791,62 @@
       var canvases = document.querySelectorAll('canvas');
       for (var i = 0; i < canvases.length; i++) {
         var c = canvases[i];
-        if (c.offsetWidth >= 140 && c.offsetHeight >= 140) {
+        if (c.offsetWidth >= 120 && c.offsetHeight >= 120) {
           stage = c.parentElement || c;
           break;
         }
       }
     }
 
-    if (!stage || stage.dataset.wcPinned === '1') return;
-    stage.dataset.wcPinned = '1';
+    if (!stage) return;
+
+    // Walk up to find the scrollable drawer container and ensure ancestors don't break sticky
+    var scrollContainer = null;
+    var parent = stage.parentElement;
+    while (parent && parent !== document.body) {
+      var cs = window.getComputedStyle(parent);
+      var ovY = cs.overflowY;
+      if (!scrollContainer && (ovY === 'auto' || ovY === 'scroll')) {
+        scrollContainer = parent;
+        break;
+      }
+      if (ovY === 'hidden' || ovY === 'clip') {
+        parent.style.overflow = 'visible';
+      }
+      parent = parent.parentElement;
+    }
+
+    // Also keep the orange header bar pinned above the stage if it sits inside the same scroller
+    if (scrollContainer) {
+      var headerBar = scrollContainer.firstElementChild;
+      if (headerBar && headerBar !== stage && !headerBar.contains(stage)) {
+        headerBar.style.position = 'sticky';
+        headerBar.style.top = '0px';
+        headerBar.style.zIndex = '40';
+        var hRect = headerBar.getBoundingClientRect();
+        stage.style.top = Math.round(hRect.height || 52) + 'px';
+      } else {
+        stage.style.top = '0px';
+      }
+    } else {
+      stage.style.top = '0px';
+    }
 
     stage.style.position = 'sticky';
-    stage.style.top = '0px';
-    stage.style.zIndex = '25';
-    stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.14)';
+    stage.style.zIndex = '35';
+    stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.18)';
 
-    if (!document.getElementById('wc-sticky-stage-style')) {
-      var styleEl = document.createElement('style');
-      styleEl.id = 'wc-sticky-stage-style';
-      styleEl.textContent =
-        '#coach-stage-box, #coach-3d-stage, [data-coach-stage], .coach-stage {' +
-        '  position: sticky !important;' +
-        '  top: 0px !important;' +
-        '  z-index: 25 !important;' +
-        '  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14) !important;' +
-        '}' +
-        '@media (max-height: 760px) {' +
-        '  #coach-stage-box, #coach-3d-stage, [data-coach-stage], .coach-stage {' +
-        '    max-height: 215px !important;' +
-        '  }' +
-        '}';
-      document.head.appendChild(styleEl);
+    // Compact height when scrolled down so both the 3D coach and chat input fit on screen
+    if (scrollContainer && !stage.dataset.wcScrollBound) {
+      stage.dataset.wcScrollBound = '1';
+      stage.style.transition = 'max-height 0.2s ease, height 0.2s ease';
+      scrollContainer.addEventListener('scroll', function () {
+        if (scrollContainer.scrollTop > 40) {
+          stage.style.maxHeight = '175px';
+        } else {
+          stage.style.maxHeight = '';
+        }
+      }, { passive: true });
     }
   }
 
@@ -971,7 +996,7 @@
     setInterval(function () {
       mountFallbackSettingsCard();
       pinCoachAvatarStage();
-    }, 800);
+    }, 600);
     if (typeof MutationObserver !== 'undefined' && document.body) {
       var observer = new MutationObserver(function () {
         mountFallbackSettingsCard();
