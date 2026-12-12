@@ -4,10 +4,28 @@
   let coachApi = null;
   let isOpen = false;
   let isTvView = false;
-  let is3dView = false;
-  let stageMounted = false;
   let voiceHooked = false;
   let lastStepKey = '';
+
+  const POSE_GUIDES = [
+    { match: /breath|inhale|exhale|center/i, icon: '&#129496;', tip: 'Sit tall, relax shoulders down, breathe slowly through your nose.' },
+    { match: /neck|tilt|head/i, icon: '&#128582;', tip: 'Keep both shoulders level; drop ear gently toward shoulder without forcing.' },
+    { match: /shoulder|roll|shrug/i, icon: '&#128170;', tip: 'Circle shoulders up toward ears, back, and down with smooth control.' },
+    { match: /twist|spine|spinal/i, icon: '&#129495;', tip: 'Lengthen spine on inhale, rotate ribs gently on exhale; keep hips facing forward.' },
+    { match: /reach|arm|overhead|side|bend/i, icon: '&#128588;', tip: 'Reach fingertips high, keep ribs lifted, and avoid leaning forward.' },
+    { match: /cat|cow|back/i, icon: '&#128049;', tip: 'Hands on knees: arch chest forward on inhale, round upper back on exhale.' },
+    { match: /ankle|calf|heel|foot|toe/i, icon: '&#129462;', tip: 'Hold chair back lightly for balance; lift heels slowly and lower with control.' },
+    { match: /march|walk|step/i, icon: '&#128694;', tip: 'Lift knees to a comfortable height while keeping your core steady.' },
+    { match: /squat|sit|stand|chair/i, icon: '&#129681;', tip: 'Hinge hips back first, keep weight in heels, and press smoothly to stand.' }
+  ];
+
+  function getPoseGuide(step) {
+    const text = `${step?.name || ''} ${step?.cue || ''}`;
+    for (const g of POSE_GUIDES) {
+      if (g.match.test(text)) return g;
+    }
+    return { icon: '&#10024;', tip: step?.cue || 'Move at an easy, pain-free pace and breathe steadily.' };
+  }
 
   function escapeHtml(str) {
     return String(str || '').replace(/[&<>"']/g, (ch) => ({
@@ -22,7 +40,7 @@
     style.textContent = `
       @keyframes coach-breathe {
         0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.028); }
+        50% { transform: scale(1.022); }
       }
       @keyframes coach-eq-bounce {
         0%, 100% { height: 6px; }
@@ -131,9 +149,9 @@
       #coach-stage-wrap {
         position: relative;
         width: 100%;
-        height: clamp(275px, 42vh, 360px);
-        background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EAE6DC 100%);
-        border-radius: 18px;
+        height: clamp(290px, 44vh, 380px);
+        background: linear-gradient(160deg, #FFF7F0 0%, #F6F5F0 52%, #EEF7E1 100%);
+        border-radius: 20px;
         border: 2px solid #E0DDD4;
         overflow: hidden;
         margin-bottom: 12px;
@@ -141,39 +159,11 @@
       }
       #coach-stage-wrap.speaking {
         border-color: #78BE20;
-        box-shadow: 0 0 0 3px rgba(120, 190, 32, 0.22);
+        box-shadow: 0 0 0 4px rgba(120, 190, 32, 0.22);
       }
       #coach-drawer.tv-mode #coach-stage-wrap {
         height: calc(100vh - 95px);
         margin-bottom: 0;
-      }
-      .coach-stage-toolbar {
-        position: relative;
-        z-index: 6;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 6px;
-        padding: 10px 10px 0;
-      }
-      .coach-cam-strip {
-        display: none;
-        gap: 6px;
-      }
-      .coach-cam-btn {
-        background: rgba(31, 36, 33, 0.78);
-        color: #FFFFFF;
-        border: 1px solid rgba(255,255,255,0.3);
-        border-radius: 999px;
-        padding: 5px 11px;
-        font-size: 0.74rem;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .coach-cam-btn.accent {
-        background: #F37021;
-        border-color: #FFFFFF;
       }
       #coach-2d-stage {
         position: absolute;
@@ -181,50 +171,60 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-start;
         z-index: 2;
-        padding: 36px 14px 14px;
+        padding: 14px 14px 12px;
       }
-      #coach-2d-ring {
-        width: 176px;
-        height: 176px;
-        border-radius: 50%;
-        padding: 5px;
+      #coach-portrait-card {
+        position: relative;
+        width: 100%;
+        max-width: 340px;
+        height: 225px;
+        border-radius: 18px;
+        padding: 4px;
         background: linear-gradient(135deg, #F37021, #78BE20);
-        box-shadow: 0 10px 28px rgba(120, 190, 32, 0.28);
-        animation: coach-breathe 4.2s ease-in-out infinite;
+        box-shadow: 0 12px 28px rgba(31, 36, 33, 0.14);
+        animation: coach-breathe 4.4s ease-in-out infinite;
         transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
         will-change: transform;
+        overflow: hidden;
       }
-      #coach-2d-ring img {
+      #coach-drawer.tv-mode #coach-portrait-card {
+        max-width: 480px;
+        height: 62%;
+      }
+      #coach-portrait-card img {
         width: 100%;
         height: 100%;
-        border-radius: 50%;
+        border-radius: 14px;
         object-fit: cover;
-        object-position: center 15%;
+        object-position: center 12%;
         background: #FFFFFF;
         display: block;
       }
       #coach-2d-status-row {
-        margin-top: 10px;
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
         display: flex;
         align-items: center;
         gap: 8px;
-        background: rgba(255, 255, 255, 0.92);
-        padding: 5px 14px;
+        background: rgba(31, 36, 33, 0.84);
+        color: #FFFFFF;
+        padding: 5px 12px;
         border-radius: 999px;
-        border: 1px solid #E0DDD4;
+        backdrop-filter: blur(4px);
       }
       #coach-2d-status {
-        font-size: 0.82rem;
-        color: #1F2421;
+        font-size: 0.78rem;
+        color: #FFFFFF;
         font-weight: 700;
       }
       #coach-eq-bars {
         display: none;
         align-items: center;
         gap: 3px;
-        height: 18px;
+        height: 16px;
       }
       #coach-eq-bars.active {
         display: flex;
@@ -239,12 +239,6 @@
       #coach-eq-bars span:nth-child(2) { animation-delay: 0.12s; background: #78BE20; }
       #coach-eq-bars span:nth-child(3) { animation-delay: 0.24s; }
       #coach-eq-bars span:nth-child(4) { animation-delay: 0.36s; background: #78BE20; }
-      #coach-3d-canvas-host {
-        position: absolute;
-        inset: 0;
-        z-index: 1;
-        display: none;
-      }
       #coach-stage-hud {
         position: absolute;
         left: 10px;
@@ -252,31 +246,32 @@
         bottom: 10px;
         z-index: 5;
         display: none;
-        background: rgba(31, 36, 33, 0.86);
+        background: rgba(31, 36, 33, 0.90);
         color: #FFFFFF;
         border-radius: 14px;
-        padding: 9px 12px;
-        backdrop-filter: blur(4px);
+        padding: 10px 12px;
+        backdrop-filter: blur(6px);
       }
       .coach-hud-top {
         display: flex;
         justify-content: space-between;
         align-items: center;
         gap: 8px;
-        font-size: 0.84rem;
+        font-size: 0.86rem;
         font-weight: 800;
       }
       .coach-hud-cue {
-        font-size: 0.76rem;
+        font-size: 0.78rem;
         color: #E2E8F0;
-        margin-top: 2px;
+        margin-top: 3px;
+        line-height: 1.35;
       }
       .coach-hud-bar {
         height: 5px;
         background: rgba(255,255,255,0.2);
         border-radius: 999px;
         overflow: hidden;
-        margin-top: 6px;
+        margin-top: 7px;
       }
       .coach-hud-bar-fill {
         height: 100%;
@@ -381,28 +376,28 @@
   }
 
   function handleAudioLevel(level) {
-    const ring = document.getElementById('coach-2d-ring');
+    const card = document.getElementById('coach-portrait-card');
     const status = document.getElementById('coach-2d-status');
     const eq = document.getElementById('coach-eq-bars');
     const stageWrap = document.getElementById('coach-stage-wrap');
     const clamped = Math.max(0, Math.min(1, Number(level) || 0));
 
     if (stageWrap) stageWrap.classList.toggle('speaking', clamped > 0.03);
-    if (!ring || is3dView) return;
+    if (!card) return;
 
     if (clamped > 0.03) {
-      ring.style.animation = 'none';
-      const scale = 1 + clamped * 0.11;
-      const glow = Math.round(20 + clamped * 28);
-      ring.style.transform = `scale(${scale.toFixed(3)})`;
-      ring.style.boxShadow = `0 10px ${glow}px rgba(243, 112, 33, 0.55)`;
+      card.style.animation = 'none';
+      const scale = 1 + clamped * 0.05;
+      const glow = Math.round(18 + clamped * 26);
+      card.style.transform = `scale(${scale.toFixed(3)})`;
+      card.style.boxShadow = `0 12px ${glow}px rgba(243, 112, 33, 0.45)`;
       if (status) status.textContent = 'Coach Speaking...';
       if (eq) eq.classList.add('active');
     } else {
-      ring.style.transform = '';
-      ring.style.animation = 'coach-breathe 4.2s ease-in-out infinite';
-      ring.style.boxShadow = '0 10px 28px rgba(120, 190, 32, 0.28)';
-      if (status) status.textContent = '2D Studio • Ready';
+      card.style.transform = '';
+      card.style.animation = 'coach-breathe 4.4s ease-in-out infinite';
+      card.style.boxShadow = '0 12px 28px rgba(31, 36, 33, 0.14)';
+      if (status) status.textContent = 'Studio Coach • Ready';
       if (eq) eq.classList.remove('active');
     }
   }
@@ -425,7 +420,7 @@
     const savedKey = localStorage.getItem('gemini_api_key') || '';
     wrap.innerHTML = `
       <div class="coach-card" style="margin-bottom:0; border:1.5px solid #F37021;">
-        <div style="font-weight:800; font-size:0.92rem; color:#D95B10; margin-bottom:6px;">Gemini API Key (Unlocks Warm AI Voice)</div>
+        <div style="font-weight:800; font-size:0.92rem; color:#D95B10; margin-bottom:6px;">Gemini API Key (Optional AI Voice Boost)</div>
         <div style="display:flex; gap:6px; margin-bottom:8px;">
           <input type="password" id="coach-drawer-apikey" value="${escapeHtml(savedKey)}" placeholder="Paste AIza... or AQ... Gemini key" autocomplete="off" spellcheck="false" style="flex:1; margin:0; padding:8px 10px; border-radius:10px; border:1px solid #DCD9D0; font-size:0.86rem;" />
           <button type="button" id="coach-drawer-savekey" class="coach-ctrl primary" style="flex:0 0 auto; padding:8px 14px;">Save</button>
@@ -508,23 +503,15 @@
         </div>
         <div class="coach-body">
           <div id="coach-stage-wrap">
-            <div class="coach-stage-toolbar">
-              <button type="button" class="coach-cam-btn accent" id="coach-toggle-3d-btn">3D Reference</button>
-              <div class="coach-cam-strip" id="coach-cam-strip">
-                <button type="button" class="coach-cam-btn" id="coach-cam-full">Full Body</button>
-                <button type="button" class="coach-cam-btn" id="coach-cam-meet">Close-Up</button>
-              </div>
-            </div>
             <div id="coach-2d-stage">
-              <div id="coach-2d-ring">
+              <div id="coach-portrait-card">
                 <img src="./coach-avatar.png" alt="Wellness Coach" onerror="this.style.display='none'"/>
-              </div>
-              <div id="coach-2d-status-row">
-                <span id="coach-2d-status">2D Studio &bull; Ready</span>
-                <div id="coach-eq-bars"><span></span><span></span><span></span><span></span></div>
+                <div id="coach-2d-status-row">
+                  <span id="coach-2d-status">Studio Coach &bull; Ready</span>
+                  <div id="coach-eq-bars"><span></span><span></span><span></span><span></span></div>
+                </div>
               </div>
             </div>
-            <div id="coach-3d-canvas-host"></div>
             <div id="coach-stage-hud">
               <div class="coach-hud-top">
                 <span id="coach-hud-title">Step 1</span>
@@ -577,9 +564,6 @@
 
     document.getElementById('coach-close-btn').addEventListener('click', closeDrawer);
     document.getElementById('coach-tv-btn').addEventListener('click', toggleTvView);
-    document.getElementById('coach-toggle-3d-btn').addEventListener('click', () => {
-      set3dMode(!is3dView);
-    });
 
     document.getElementById('coach-voice-settings-btn').addEventListener('click', () => {
       const wrap = document.getElementById('coach-voice-picker-wrap');
@@ -587,13 +571,6 @@
       const showing = wrap.style.display !== 'none';
       wrap.style.display = showing ? 'none' : 'block';
       if (!showing) renderVoiceAndKeyPanel(wrap);
-    });
-
-    document.getElementById('coach-cam-full').addEventListener('click', () => {
-      if (window.Coach3D?.setCameraPreset) window.Coach3D.setCameraPreset('full');
-    });
-    document.getElementById('coach-cam-meet').addEventListener('click', () => {
-      if (window.Coach3D?.setCameraPreset) window.Coach3D.setCameraPreset('meet');
     });
 
     document.getElementById('coach-wakeword-btn').addEventListener('click', () => {
@@ -656,67 +633,6 @@
     });
   }
 
-  async function mount3DStage() {
-    if (stageMounted) {
-      if (window.Coach3D?.resize) window.Coach3D.resize();
-      return true;
-    }
-    const host = document.getElementById('coach-3d-canvas-host');
-    const status = document.getElementById('coach-2d-status');
-    if (!host) return false;
-
-    if (status) status.textContent = 'Loading 3D Reference...';
-    if (window.Coach3D && typeof window.Coach3D.mount === 'function') {
-      const ok = await window.Coach3D.mount(host, {
-        tvMode: isTvView,
-        preset: 'full',
-        onFallback: () => {
-          set3dMode(false);
-          if (status) status.textContent = '2D Studio • Ready';
-        }
-      });
-      if (ok) {
-        stageMounted = true;
-        return true;
-      }
-    }
-    if (status) status.textContent = '2D Studio • Ready';
-    return false;
-  }
-
-  async function set3dMode(enable) {
-    const stage2d = document.getElementById('coach-2d-stage');
-    const host3d = document.getElementById('coach-3d-canvas-host');
-    const camStrip = document.getElementById('coach-cam-strip');
-    const toggleBtn = document.getElementById('coach-toggle-3d-btn');
-
-    if (enable) {
-      if (host3d) host3d.style.display = 'block';
-      const ok = await mount3DStage();
-      if (!ok) {
-        is3dView = false;
-        if (host3d) host3d.style.display = 'none';
-        if (stage2d) stage2d.style.display = 'flex';
-        if (camStrip) camStrip.style.display = 'none';
-        if (toggleBtn) toggleBtn.textContent = '3D Reference';
-        return;
-      }
-      is3dView = true;
-      if (stage2d) stage2d.style.display = 'none';
-      if (camStrip) camStrip.style.display = 'flex';
-      if (toggleBtn) toggleBtn.textContent = '2D Portrait';
-      if (window.Coach3D?.setActive) window.Coach3D.setActive(true);
-      if (window.Coach3D?.resize) setTimeout(() => window.Coach3D.resize(), 40);
-    } else {
-      is3dView = false;
-      if (host3d) host3d.style.display = 'none';
-      if (stage2d) stage2d.style.display = 'flex';
-      if (camStrip) camStrip.style.display = 'none';
-      if (toggleBtn) toggleBtn.textContent = '3D Reference';
-      if (window.Coach3D?.setActive) window.Coach3D.setActive(false);
-    }
-  }
-
   function openDrawer() {
     injectStyles();
     buildDOM();
@@ -725,14 +641,12 @@
     const backdrop = document.getElementById('coach-drawer-backdrop');
     if (backdrop) backdrop.classList.add('open');
     isOpen = true;
-    if (is3dView && window.Coach3D?.setActive) window.Coach3D.setActive(true);
   }
 
   function closeDrawer() {
     const backdrop = document.getElementById('coach-drawer-backdrop');
     if (backdrop) backdrop.classList.remove('open');
     isOpen = false;
-    if (window.Coach3D?.setActive) window.Coach3D.setActive(false);
   }
 
   function toggleTvView() {
@@ -741,7 +655,6 @@
     const btn = document.getElementById('coach-tv-btn');
     if (drawer) drawer.classList.toggle('tv-mode', isTvView);
     if (btn) btn.textContent = isTvView ? 'Phone View' : 'TV View';
-    if (window.Coach3D?.setTvMode) window.Coach3D.setTvMode(isTvView);
     window.dispatchEvent(new Event('resize'));
   }
 
@@ -764,21 +677,22 @@
     if (info.routine && info.step) {
       activeCard.style.display = 'block';
       routinesCard.style.display = 'none';
+      const guide = getPoseGuide(info.step);
       const stepLabel = `Step ${info.stepIndex + 1}/${info.totalSteps}: ${info.step.name}`;
       const mins = Math.floor(info.secondsLeft / 60);
       const secs = String(info.secondsLeft % 60).padStart(2, '0');
       const timeText = `${mins}:${secs}`;
 
       document.getElementById('coach-step-title').textContent = stepLabel;
-      document.getElementById('coach-step-sub').textContent = info.step.cue || '';
+      document.getElementById('coach-step-sub').textContent = guide.tip;
       document.getElementById('coach-timer-display').textContent = timeText;
       document.getElementById('coach-playpause-btn').textContent = info.isRunning ? 'Pause' : 'Resume';
 
       if (hud) {
         hud.style.display = 'block';
-        document.getElementById('coach-hud-title').textContent = stepLabel;
+        document.getElementById('coach-hud-title').innerHTML = `${guide.icon} ${escapeHtml(stepLabel)}`;
         document.getElementById('coach-hud-timer').textContent = timeText;
-        document.getElementById('coach-hud-cue').textContent = info.step.cue || '';
+        document.getElementById('coach-hud-cue').textContent = guide.tip;
         const totalDur = Math.max(1, Number(info.step.duration) || 40);
         const pct = Math.max(0, Math.min(100, Math.round((info.secondsLeft / totalDur) * 100)));
         document.getElementById('coach-hud-fill').style.width = `${pct}%`;

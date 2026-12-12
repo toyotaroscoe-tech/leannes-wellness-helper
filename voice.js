@@ -35,13 +35,14 @@
     return String(raw || '').trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
   }
 
-  function getSelectedVoiceName() {
-    const raw = String(localStorage.getItem(VOICE_NAME_KEY) || '').trim();
-    if (ALLOWED_VOICE_IDS.has(raw)) return raw;
-    const match = GEMINI_VOICES.find((v) => v.id.toLowerCase() === raw.toLowerCase());
-    const valid = match ? match.id : 'Aoede';
-    if (raw !== valid) localStorage.setItem(VOICE_NAME_KEY, valid);
-    return valid;
+  function normalizeVoiceName(rawVoice) {
+    const v = String(rawVoice || '').trim();
+    if (!v) return 'Aoede';
+    if (ALLOWED_VOICE_IDS.has(v)) return v;
+    const match = GEMINI_VOICES.find((g) => g.id.toLowerCase() === v.toLowerCase());
+    if (match) return match.id;
+    localStorage.setItem(VOICE_NAME_KEY, 'Aoede');
+    return 'Aoede';
   }
 
   function getApiKey() {
@@ -80,9 +81,9 @@
   function setApiKey(raw) {
     const check = validateKey(raw);
     localStorage.setItem(STORAGE_KEY, check.key);
+    normalizeVoiceName(localStorage.getItem(VOICE_NAME_KEY));
     if (check.ok) {
       localStorage.setItem(USE_GEMINI_KEY, 'true');
-      getSelectedVoiceName();
       lastError = '';
       lastStatus = check.reason;
     } else {
@@ -203,7 +204,7 @@
 
   async function fetchGeminiAudioBlob(text, apiKey, requestedVoice) {
     const errors = [];
-    const safeVoice = ALLOWED_VOICE_IDS.has(requestedVoice) ? requestedVoice : 'Aoede';
+    const safeVoice = normalizeVoiceName(requestedVoice);
     const discovered = await discoverTtsModels(apiKey);
     const candidateModels = Array.from(new Set([...TTS_MODELS, ...discovered]));
 
@@ -254,9 +255,9 @@
         if (mime.includes('pcm') || mime.includes('l16')) {
           const rateMatch = mime.match(/rate=(\d+)/);
           const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-          return { blob: pcm16ToWavBlob(b64, rate), model };
+          return { blob: pcm16ToWavBlob(b64, rate), model, voiceName: safeVoice };
         }
-        return { blob: base64ToBlob(b64, mime || 'audio/wav'), model };
+        return { blob: base64ToBlob(b64, mime || 'audio/wav'), model, voiceName: safeVoice };
       } catch (err) {
         errors.push(`${model}: ${err.message || err}`);
       }
@@ -321,7 +322,7 @@
     stop();
 
     const rate = parseFloat(localStorage.getItem(RATE_KEY) || '0.96') || 0.96;
-    const voiceName = getSelectedVoiceName();
+    const voiceName = normalizeVoiceName(opts.voiceName || localStorage.getItem(VOICE_NAME_KEY));
     const check = validateKey(getApiKey());
     const useGemini = check.ok && localStorage.getItem(USE_GEMINI_KEY) !== 'false';
 
@@ -397,7 +398,7 @@
   function renderPicker(container) {
     if (!container) return;
     const check = validateKey(getApiKey());
-    const savedVoice = getSelectedVoiceName();
+    const savedVoice = normalizeVoiceName(localStorage.getItem(VOICE_NAME_KEY));
     const savedRate = localStorage.getItem(RATE_KEY) || '0.96';
 
     const badgeText = check.ok ? 'AI Voice + Lip-Sync Ready' : 'Offline Neural Mode';
@@ -441,7 +442,7 @@
     const voiceSel = container.querySelector('#fv-voice-select');
     if (voiceSel && check.ok) {
       voiceSel.addEventListener('change', () => {
-        localStorage.setItem(VOICE_NAME_KEY, voiceSel.value);
+        localStorage.setItem(VOICE_NAME_KEY, normalizeVoiceName(voiceSel.value));
       });
     }
 
@@ -458,7 +459,7 @@
     const audBtn = container.querySelector('#fv-audition-btn');
     if (audBtn) {
       audBtn.addEventListener('click', () => {
-        const activeVoice = getSelectedVoiceName();
+        const activeVoice = normalizeVoiceName(localStorage.getItem(VOICE_NAME_KEY));
         if (diagBox) {
           diagBox.style.display = 'block';
           diagBox.style.background = 'rgba(243,112,33,0.22)';
@@ -468,6 +469,7 @@
             : (check.reason + ' Playing device voice fallback...');
         }
         speak("Hi Leanne! I'm your wellness coach. Take a gentle breath in, and let's have a wonderful day.", {
+          voiceName: activeVoice,
           onStatus: (st) => {
             if (!diagBox) return;
             diagBox.style.display = 'block';
