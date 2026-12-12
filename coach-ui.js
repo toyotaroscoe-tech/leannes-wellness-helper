@@ -8,6 +8,7 @@
   let lastStepKey = '';
   let videoReady = false;
   let isCurrentlySpeaking = false;
+  let smoothedLvl = 0;
 
   const POSE_GUIDES = [
     { match: /breath|inhale|exhale|center/i, icon: '&#129496;', tip: 'Sit tall, relax shoulders down, breathe slowly through your nose.' },
@@ -47,6 +48,12 @@
       @keyframes coach-eq-bounce {
         0%, 100% { height: 6px; }
         50% { height: 18px; }
+      }
+      @keyframes coach-head-talk {
+        0%, 100% { transform: translateY(0px) rotate(0deg); }
+        25% { transform: translateY(-1.5px) rotate(-0.7deg); }
+        50% { transform: translateY(1px) rotate(0.6deg); }
+        75% { transform: translateY(-1px) rotate(0.3deg); }
       }
       #coach-fab {
         position: fixed;
@@ -202,8 +209,12 @@
         border-radius: 14px;
         overflow: hidden;
         background: #FFFFFF;
+        transform-origin: center 22%;
       }
-      #coach-portrait-inner img {
+      #coach-portrait-inner.speaking-motion {
+        animation: coach-head-talk 1.5s ease-in-out infinite;
+      }
+      #coach-idle-img {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -211,6 +222,37 @@
         object-fit: cover;
         object-position: center 12%;
         display: block;
+        z-index: 1;
+      }
+      #coach-mouth-cavity {
+        position: absolute;
+        left: 50%;
+        top: 28.8%;
+        width: 22px;
+        height: 8px;
+        transform: translate(-50%, -50%) scaleY(0);
+        border-radius: 40% 40% 50% 50%;
+        background: radial-gradient(ellipse at 50% 35%, #5c1d1a 0%, #360e0c 75%, #240807 100%);
+        box-shadow: inset 0 1.5px 2px rgba(255, 248, 245, 0.65);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 2;
+        will-change: transform, opacity;
+      }
+      #coach-jaw-slice {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center 12%;
+        display: block;
+        z-index: 3;
+        pointer-events: none;
+        clip-path: polygon(38% 28.2%, 62% 28.2%, 60% 41%, 50% 43.5%, 40% 41%);
+        -webkit-mask-image: radial-gradient(ellipse 14% 9% at 50% 34.5%, #000 58%, transparent 100%);
+        mask-image: radial-gradient(ellipse 14% 9% at 50% 34.5%, #000 58%, transparent 100%);
+        will-change: transform;
       }
       #coach-talk-video {
         position: absolute;
@@ -219,12 +261,10 @@
         height: 100%;
         object-fit: cover;
         object-position: center 12%;
-        transform: scale(1.18);
-        transform-origin: center 22%;
         opacity: 0;
         transition: opacity 0.18s ease;
         pointer-events: none;
-        z-index: 2;
+        z-index: 4;
         display: block;
       }
       #coach-talk-video.visible {
@@ -234,7 +274,7 @@
         position: absolute;
         left: 12px;
         bottom: 12px;
-        z-index: 4;
+        z-index: 5;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -273,7 +313,7 @@
         left: 10px;
         right: 10px;
         bottom: 10px;
-        z-index: 5;
+        z-index: 6;
         display: none;
         background: rgba(31, 36, 33, 0.90);
         color: #FFFFFF;
@@ -424,20 +464,42 @@
 
   function handleAudioLevel(level) {
     const card = document.getElementById('coach-portrait-card');
+    const inner = document.getElementById('coach-portrait-inner');
+    const jaw = document.getElementById('coach-jaw-slice');
+    const cavity = document.getElementById('coach-mouth-cavity');
     const status = document.getElementById('coach-2d-status');
     const eq = document.getElementById('coach-eq-bars');
     const stageWrap = document.getElementById('coach-stage-wrap');
-    const clamped = Math.max(0, Math.min(1, Number(level) || 0));
-    const speaking = clamped > 0.03;
+
+    const raw = Math.max(0, Math.min(1, Number(level) || 0));
+    smoothedLvl += (raw - smoothedLvl) * 0.45;
+    const clamped = smoothedLvl;
+    const speaking = raw > 0.025 || clamped > 0.025;
 
     if (stageWrap) stageWrap.classList.toggle('speaking', speaking);
     setTalkingVideoState(speaking);
+
+    if (inner) inner.classList.toggle('speaking-motion', speaking && !videoReady);
+
+    if (jaw && cavity) {
+      if (speaking && !videoReady) {
+        const dropPx = Math.min(5.5, clamped * 9.5);
+        const squeezeX = 1 - Math.min(0.03, clamped * 0.04);
+        jaw.style.transform = `translateY(${dropPx.toFixed(2)}px) scaleX(${squeezeX.toFixed(3)})`;
+        cavity.style.opacity = Math.min(0.88, clamped * 1.45).toFixed(2);
+        cavity.style.transform = `translate(-50%, -50%) scaleY(${Math.min(1.15, clamped * 1.75).toFixed(2)})`;
+      } else {
+        jaw.style.transform = 'translateY(0px) scaleX(1)';
+        cavity.style.opacity = '0';
+        cavity.style.transform = 'translate(-50%, -50%) scaleY(0)';
+      }
+    }
 
     if (!card) return;
 
     if (speaking) {
       card.style.animation = 'none';
-      const scale = 1 + clamped * 0.04;
+      const scale = 1 + clamped * 0.032;
       const glow = Math.round(18 + clamped * 26);
       card.style.transform = `scale(${scale.toFixed(3)})`;
       card.style.boxShadow = `0 12px ${glow}px rgba(243, 112, 33, 0.45)`;
@@ -557,6 +619,8 @@
               <div id="coach-portrait-card">
                 <div id="coach-portrait-inner">
                   <img id="coach-idle-img" src="./coach-avatar.png" alt="Wellness Coach" onerror="this.style.display='none'"/>
+                  <div id="coach-mouth-cavity"></div>
+                  <img id="coach-jaw-slice" src="./coach-avatar.png" alt="" aria-hidden="true" onerror="this.style.display='none'"/>
                   <video id="coach-talk-video" src="./coach-talk.mp4" poster="./coach-avatar.png" muted loop playsinline preload="auto"></video>
                   <div id="coach-2d-status-row">
                     <span id="coach-2d-status">Studio Coach &bull; Ready</span>
