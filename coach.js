@@ -1,39 +1,110 @@
 (function () {
   'use strict';
 
-  const KEYS = {
-    gemini: 'gemini_api_key',
-    groq: 'groq_api_key',
-    openrouter: 'openrouter_api_key',
-    voiceName: 'family_app_voice_name',
-    useGemini: 'family_app_use_gemini_voice',
-    appData: 'leanne_wellness_data_v1'
+  const STORAGE_KEYS = {
+    CUSTOM_ROUTINES: 'wellness_coach_custom_routines_v1',
+    SESSIONS: 'wellness_coach_sessions_v1',
+    XMAS_SHOWN: 'wellness_coach_xmas_2026_shown',
+    GEMINI_KEY: 'gemini_api_key',
+    GROQ_KEY: 'groq_api_key',
+    OPENROUTER_KEY: 'openrouter_api_key',
+    VOICE_NAME: 'family_app_voice_name',
+    USE_GEMINI: 'family_app_use_gemini_voice',
+    MAIN_DATA: 'leanne_wellness_data_v1',
+    CHECKINS: 'wellness_checkins_v1'
   };
 
-  const MODELS = {
-    geminiText: ['gemini-4-hydrogen', 'gemini-3.8-flash'],
-    groqText: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
-    openrouterText: ['openrouter/free']
+  const TEXT_MODELS = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-3.8-flash'
+  ];
+
+  const GROQ_MODELS = [
+    'openai/gpt-oss-120b',
+    'qwen/qwen3.8-27b'
+  ];
+
+  const OPENROUTER_MODELS = [
+    'openrouter/free'
+  ];
+
+  const DEFAULT_ROUTINES = [
+    {
+      id: 'morning-wake',
+      title: 'Gentle Morning Wake-Up',
+      category: 'Mobility',
+      steps: [
+        { name: 'Shoulder & Arm Stretch', duration: 40, anim: 'shoulder', cue: 'Reach softly overhead and roll your shoulders away from your ears.' },
+        { name: 'Seated Spinal Twist', duration: 45, anim: 'twist', cue: 'Sit tall, inhale to lengthen, and gently rotate side to side.' },
+        { name: 'Side Bend Reach', duration: 45, anim: 'sidebend', cue: 'Reach one arm up and lean gently side to side without rushing.' },
+        { name: 'Deep Belly Breathing', duration: 40, anim: 'breathe', cue: 'Inhale through your nose for four counts, exhale slowly for six.' }
+      ]
+    },
+    {
+      id: 'neck-desk-relief',
+      title: 'Neck & Upper Back Relief',
+      category: 'Tension Relief',
+      steps: [
+        { name: 'Gentle Neck Side Tilts', duration: 40, anim: 'neck', cue: 'Drop your right ear toward your right shoulder, breathe, then switch sides.' },
+        { name: 'Slow Shoulder Rolls', duration: 40, anim: 'shoulder', cue: 'Roll both shoulders up, back, and down in smooth, unhurried circles.' },
+        { name: 'Chest & Arm Opener', duration: 45, anim: 'wallpush', cue: 'Open your arms wide and lift your chest gently as you inhale.' },
+        { name: 'Seated Cat-Cow Flow', duration: 45, anim: 'catcow', cue: 'Hands on knees: arch chest forward on inhale, round upper back on exhale.' }
+      ]
+    },
+    {
+      id: 'chair-strength',
+      title: 'Low-Impact Chair & Balance',
+      category: 'Strength',
+      steps: [
+        { name: 'Gentle Knee Lifts', duration: 45, anim: 'march', cue: 'Sit or stand tall and alternate lifting one knee at a time with control.' },
+        { name: 'Chair Sit-to-Stand Squats', duration: 50, anim: 'march', cue: 'Press through your heels to stand tall, then lower slowly back down.' },
+        { name: 'Heel & Toe Calf Raises', duration: 40, anim: 'calfraise', cue: 'Hold the chair back lightly and rock smoothly from heels to toes.' },
+        { name: 'Standing Hip & Back Stretch', duration: 45, anim: 'hiprelease', cue: 'Soften your knees and hinge forward gently to stretch your back and hips.' },
+        { name: 'Calming Reset Breath', duration: 35, anim: 'breathe', cue: 'Shake out your hands and take three slow, steady breaths.' }
+      ]
+    },
+    {
+      id: 'evening-winddown',
+      title: 'Evening Tension Release',
+      category: 'Recovery',
+      steps: [
+        { name: 'Chest & Arm Opener', duration: 45, anim: 'wallpush', cue: 'Open your arms wide and stretch through your chest and shoulders.' },
+        { name: 'Gentle Cat-Cow Spine Flow', duration: 45, anim: 'catcow', cue: 'Inhale as you lift your chest, exhale as you gently round your spine.' },
+        { name: '4-7-8 Relaxation Breathing', duration: 60, anim: 'breathe', cue: 'Breathe in quietly, pause briefly, and let a long, soft exhale melt tension.' }
+      ]
+    }
+  ];
+
+  const state = {
+    activeRoutine: null,
+    stepIndex: 0,
+    secondsLeft: 0,
+    isRunning: false,
+    timerId: null,
+    wakeLock: null,
+    recognition: null,
+    isListening: false,
+    wakeWordEnabled: false,
+    isSpeaking: false,
+    geminiCooldownUntil: 0,
+    lastProvider: { provider: 'Google Gemini', model: TEXT_MODELS[0], fallbackUsed: false }
   };
 
-  const SYSTEM_PROMPT = `You are Leanne's warm, encouraging, supportive personal wellness coach inside "Leanne's Wellness Helper".
-Keep responses gentle, concise (2-4 short sentences unless she asks for detail), practical, and easy to listen to aloud.
-Avoid markdown asterisks, bullet symbols, or heavy formatting so your words sound natural when spoken.`;
-
-  let geminiCooldownUntil = 0;
-  let lastProviderInfo = { provider: 'Google Gemini', model: MODELS.geminiText[0], fallbackUsed: false };
-
+  /* ==========================================================================
+   * 1. Key Storage & One-Tap URL Setup (?key=...&groqKey=...&orKey=...)
+   * ========================================================================== */
   function cleanKey(raw) {
     return String(raw || '').trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
   }
 
   function getKeys() {
-    let gemini = cleanKey(localStorage.getItem(KEYS.gemini));
-    let groq = cleanKey(localStorage.getItem(KEYS.groq));
-    let openrouter = cleanKey(localStorage.getItem(KEYS.openrouter));
+    let gemini = cleanKey(localStorage.getItem(STORAGE_KEYS.GEMINI_KEY));
+    let groq = cleanKey(localStorage.getItem(STORAGE_KEYS.GROQ_KEY));
+    let openrouter = cleanKey(localStorage.getItem(STORAGE_KEYS.OPENROUTER_KEY));
 
     try {
-      const raw = localStorage.getItem(KEYS.appData);
+      const raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (!gemini && parsed?.apiKey) gemini = cleanKey(parsed.apiKey);
@@ -48,29 +119,28 @@ Avoid markdown asterisks, bullet symbols, or heavy formatting so your words soun
   function saveKeys({ gemini, groq, openrouter }) {
     if (gemini !== undefined) {
       const k = cleanKey(gemini);
-      localStorage.setItem(KEYS.gemini, k);
+      localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, k);
       if (window.FamilyVoice?.setApiKey) {
         window.FamilyVoice.setApiKey(k);
       } else if (k.length >= 15) {
-        localStorage.setItem(KEYS.useGemini, 'true');
+        localStorage.setItem(STORAGE_KEYS.USE_GEMINI, 'true');
       }
     }
-    if (groq !== undefined) localStorage.setItem(KEYS.groq, cleanKey(groq));
-    if (openrouter !== undefined) localStorage.setItem(KEYS.openrouter, cleanKey(openrouter));
+    if (groq !== undefined) localStorage.setItem(STORAGE_KEYS.GROQ_KEY, cleanKey(groq));
+    if (openrouter !== undefined) localStorage.setItem(STORAGE_KEYS.OPENROUTER_KEY, cleanKey(openrouter));
 
     try {
-      const raw = localStorage.getItem(KEYS.appData);
+      const raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (gemini !== undefined) parsed.apiKey = cleanKey(gemini);
         if (groq !== undefined) parsed.groqApiKey = cleanKey(groq);
         if (openrouter !== undefined) parsed.openrouterApiKey = cleanKey(openrouter);
-        localStorage.setItem(KEYS.appData, JSON.stringify(parsed));
+        localStorage.setItem(STORAGE_KEYS.MAIN_DATA, JSON.stringify(parsed));
       }
     } catch (e) {}
   }
 
-  // One-Tap URL Setup: ?key=AIza...&groqKey=gsk_...&orKey=sk-or-...
   (function ingestUrlKeys() {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -94,6 +164,269 @@ Avoid markdown asterisks, bullet symbols, or heavy formatting so your words soun
     } catch (e) {}
   })();
 
+  /* ==========================================================================
+   * 2. Routines & Wellness Snapshot
+   * ========================================================================== */
+  function getCustomRoutines() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_ROUTINES);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveCustomRoutine(routine) {
+    const list = getCustomRoutines();
+    list.push(routine);
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_ROUTINES, JSON.stringify(list));
+    return getAllRoutines();
+  }
+
+  function getAllRoutines() {
+    return [...DEFAULT_ROUTINES, ...getCustomRoutines()];
+  }
+
+  function buildWellnessSnapshot() {
+    const parts = [];
+    try {
+      const rawMain = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
+      if (rawMain) {
+        const data = JSON.parse(rawMain);
+        const today = new Date().toISOString().slice(0, 10);
+        const logs = Array.isArray(data.logs) ? data.logs : [];
+        const todayLog = logs.find((l) => String(l.date || '').startsWith(today)) || logs[0];
+        if (todayLog) {
+          const bits = [];
+          if (todayLog.energy) bits.push(`energy ${todayLog.energy}/5`);
+          if (todayLog.mood) bits.push(`mood: ${todayLog.mood}`);
+          if (todayLog.sleep) bits.push(`sleep: ${todayLog.sleep}`);
+          if (todayLog.pain) bits.push(`pain/soreness: ${todayLog.pain}/5`);
+          if (todayLog.water) bits.push(`water: ${todayLog.water}`);
+          if (todayLog.notes) bits.push(`note: "${todayLog.notes}"`);
+          if (bits.length) parts.push(`Latest check-in (${todayLog.date || 'recent'}): ${bits.join(', ')}.`);
+        }
+      }
+    } catch (e) {}
+
+    try {
+      const voiceCheckins = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
+      if (voiceCheckins.length) {
+        const recent = voiceCheckins.slice(0, 3).map((c) => c.note || JSON.stringify(c)).join('; ');
+        parts.push(`Recent voice logs: ${recent}.`);
+      }
+    } catch (e) {}
+
+    try {
+      const sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
+      if (sessions.length) {
+        const last = sessions[0];
+        parts.push(`Total completed routines: ${sessions.length} (most recent: "${last.title}" for ${last.minutes} min).`);
+      }
+    } catch (e) {}
+
+    return parts.join(' ');
+  }
+
+  /* ==========================================================================
+   * 3. Neural Voice Playback (Delegates to voice.js with Aoede / Leda + Cache)
+   * ========================================================================== */
+  function speak(text, onDone) {
+    if (!text) return;
+    state.isSpeaking = true;
+
+    const finish = () => {
+      state.isSpeaking = false;
+      if (typeof onDone === 'function') onDone();
+    };
+
+    if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
+      window.FamilyVoice.speak(text, { onEnd: finish });
+    } else if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const voices = window.speechSynthesis.getVoices() || [];
+      const femaleVoice = voices.find((v) => /Aria|Jenny|Samantha|Ava|Zira|Google UK English Female|Google US English/i.test(v.name)) || voices[0];
+      const utter = new SpeechSynthesisUtterance(text);
+      if (femaleVoice) utter.voice = femaleVoice;
+      utter.rate = 0.96;
+      utter.pitch = 1.05;
+      utter.onend = finish;
+      utter.onerror = finish;
+      window.speechSynthesis.speak(utter);
+    } else {
+      finish();
+    }
+  }
+
+  /* ==========================================================================
+   * 4. Wake Lock & Session Timer Controls
+   * ========================================================================== */
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      if (!state.wakeLock) {
+        state.wakeLock = await navigator.wakeLock.request('screen');
+        state.wakeLock.addEventListener('release', () => {
+          state.wakeLock = null;
+        });
+      }
+    } catch (e) {}
+  }
+
+  function releaseWakeLock() {
+    if (state.wakeLock) {
+      try {
+        state.wakeLock.release();
+      } catch (e) {}
+      state.wakeLock = null;
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.isRunning) {
+      requestWakeLock();
+    }
+  });
+
+  function syncUI() {
+    if (window.CoachUI && typeof window.CoachUI.updateSession === 'function') {
+      const step = state.activeRoutine ? state.activeRoutine.steps[state.stepIndex] : null;
+      window.CoachUI.updateSession({
+        routine: state.activeRoutine,
+        step,
+        stepIndex: state.stepIndex,
+        totalSteps: state.activeRoutine ? state.activeRoutine.steps.length : 0,
+        secondsLeft: state.secondsLeft,
+        isRunning: state.isRunning,
+        isListening: state.isListening,
+        wakeWordEnabled: state.wakeWordEnabled
+      });
+    }
+  }
+
+  function startRoutine(routineId) {
+    const routine = getAllRoutines().find((r) => r.id === routineId);
+    if (!routine || !routine.steps.length) return;
+    stopTimer();
+    if (window.FamilyVoice && typeof window.FamilyVoice.playChime === 'function') {
+      window.FamilyVoice.playChime('start');
+    }
+    state.activeRoutine = routine;
+    state.stepIndex = 0;
+    loadStep(0, true);
+  }
+
+  function loadStep(index, autoStart) {
+    if (!state.activeRoutine) return;
+    const step = state.activeRoutine.steps[index];
+    if (!step) {
+      completeRoutine();
+      return;
+    }
+    state.stepIndex = index;
+    state.secondsLeft = Number(step.duration) || 40;
+    speak(`${step.name}. ${step.cue || ''}`);
+    if (autoStart) {
+      resumeTimer();
+    } else {
+      syncUI();
+    }
+  }
+
+  function resumeTimer() {
+    if (!state.activeRoutine || state.isRunning) return;
+    state.isRunning = true;
+    requestWakeLock();
+    syncUI();
+    state.timerId = setInterval(() => {
+      state.secondsLeft -= 1;
+      if (state.secondsLeft <= 0) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+        state.isRunning = false;
+        nextStep();
+      } else {
+        if (state.secondsLeft === 5) {
+          speak('Five seconds left.');
+        }
+        syncUI();
+      }
+    }, 1000);
+  }
+
+  function pauseTimer() {
+    stopTimer();
+    releaseWakeLock();
+    syncUI();
+  }
+
+  function stopTimer() {
+    if (state.timerId) {
+      clearInterval(state.timerId);
+      state.timerId = null;
+    }
+    state.isRunning = false;
+  }
+
+  function nextStep() {
+    if (!state.activeRoutine) return;
+    if (state.stepIndex + 1 < state.activeRoutine.steps.length) {
+      loadStep(state.stepIndex + 1, true);
+    } else {
+      completeRoutine();
+    }
+  }
+
+  function prevStep() {
+    if (!state.activeRoutine) return;
+    const target = Math.max(0, state.stepIndex - 1);
+    loadStep(target, state.isRunning);
+  }
+
+  function completeRoutine() {
+    const finished = state.activeRoutine;
+    stopTimer();
+    releaseWakeLock();
+    state.activeRoutine = null;
+    state.stepIndex = 0;
+    state.secondsLeft = 0;
+    if (window.FamilyVoice && typeof window.FamilyVoice.playChime === 'function') {
+      window.FamilyVoice.playChime('done');
+    }
+    if (finished) {
+      logWorkoutSession(finished);
+      speak(`Wonderful job completing ${finished.title}. Take a sip of water and enjoy the rest of your day.`);
+    }
+    syncUI();
+  }
+
+  function logWorkoutSession(routine) {
+    try {
+      const sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
+      const totalSec = routine.steps.reduce((acc, s) => acc + (Number(s.duration) || 40), 0);
+      sessions.unshift({
+        id: Date.now(),
+        title: routine.title,
+        minutes: Math.max(1, Math.round(totalSec / 60)),
+        date: new Date().toISOString()
+      });
+      localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(sessions.slice(0, 100)));
+      window.dispatchEvent(new CustomEvent('wellness:data-updated', { detail: { type: 'movement', routine: routine.title } }));
+    } catch (e) {}
+  }
+
+  function logQuickCheckIn(entry) {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
+      list.unshift({ ...entry, timestamp: new Date().toISOString(), source: 'voice-coach' });
+      localStorage.setItem(STORAGE_KEYS.CHECKINS, JSON.stringify(list.slice(0, 200)));
+      window.dispatchEvent(new CustomEvent('wellness:data-updated', { detail: { type: 'checkin', entry } }));
+    } catch (e) {}
+  }
+
+  /* ==========================================================================
+   * 5. Dual-Provider Chat Engine (Gemini Primary -> Free Groq -> Free OpenRouter)
+   * ========================================================================== */
   function isRateLimitError(status, message = '') {
     if (status === 429 || status === 503) return true;
     const lower = String(message).toLowerCase();
@@ -106,66 +439,8 @@ Avoid markdown asterisks, bullet symbols, or heavy formatting so your words soun
     );
   }
 
-  function buildWellnessSnapshot() {
-    try {
-      const raw = localStorage.getItem(KEYS.appData);
-      if (!raw) return '';
-      const data = JSON.parse(raw);
-      const parts = [];
-      if (Array.isArray(data.checkIns) && data.checkIns.length > 0) {
-        const latest = data.checkIns[0];
-        parts.push(`Latest Check-In: Energy ${latest.energy ?? '?'}/10, Sleep ${latest.sleep ?? '?'}/10, Notes: ${latest.notes || 'none'}`);
-      }
-      if (typeof data.waterToday === 'number') {
-        parts.push(`Water intake today: ${data.waterToday} glasses`);
-      }
-      return parts.join(' | ');
-    } catch (e) {
-      return '';
-    }
-  }
-
-  const nativeFetch = window.fetch.bind(window);
-
-  async function callGeminiChat(apiKey, model, systemText, messages) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const contents = messages.map((m) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }]
-    }));
-
-    const res = await nativeFetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemText }] },
-        contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 450 }
-      })
-    });
-
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error(json?.error?.message || `HTTP ${res.status}`);
-      err.status = res.status;
-      throw err;
-    }
-
-    const reply = (json?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-    if (!reply) throw new Error('Gemini returned an empty response.');
-    return reply;
-  }
-
-  async function callOpenAICompatible({ endpoint, apiKey, model, systemText, messages, extraHeaders = {} }) {
-    const formatted = [
-      ...(systemText ? [{ role: 'system', content: systemText }] : []),
-      ...messages.map((m) => ({
-        role: m.role === 'model' ? 'assistant' : m.role,
-        content: m.content
-      }))
-    ];
-
-    const res = await nativeFetch(endpoint, {
+  async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, promptText, extraHeaders = {} }) {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -174,317 +449,450 @@ Avoid markdown asterisks, bullet symbols, or heavy formatting so your words soun
       },
       body: JSON.stringify({
         model,
-        messages: formatted,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: promptText }
+        ],
         temperature: 0.7,
-        max_tokens: 450
+        max_tokens: 350
       })
     });
 
-    const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(json?.error?.message || `HTTP ${res.status}`);
+      const errJson = await res.json().catch(() => ({}));
+      const err = new Error(errJson?.error?.message || `HTTP ${res.status}`);
       err.status = res.status;
       throw err;
     }
 
-    const reply = json?.choices?.[0]?.message?.content?.trim();
-    if (!reply) throw new Error('Provider returned an empty response.');
-    return reply;
+    const data = await res.json();
+    const reply = data?.choices?.[0]?.message?.content?.trim();
+    return reply ? reply.replace(/\*+/g, '') : null;
   }
 
-  async function runFallbackChain(systemText, messages, onProvider) {
-    const { groq, openrouter } = getKeys();
-    const errors = [];
+  async function askGeminiCoach(promptText) {
+    if (!navigator.onLine) return null;
 
+    const { gemini, groq, openrouter } = getKeys();
+    if (!gemini && !groq && !openrouter) return null;
+
+    const snapshot = buildWellnessSnapshot();
+    const systemPrompt = [
+      "You are Leanne's warm, encouraging female personal wellness and gentle movement coach.",
+      'Keep replies concise (2 to 3 short, natural sentences that sound great read aloud).',
+      'Never give medical diagnoses; suggest gentle, practical everyday wellness steps.',
+      snapshot ? `Current wellness context: ${snapshot}` : ''
+    ].filter(Boolean).join(' ');
+
+    const geminiInCooldown = Date.now() < state.geminiCooldownUntil;
+
+    // Tier 1: Primary Google AI Studio (Gemini)
+    if (gemini && !geminiInCooldown) {
+      for (const model of TEXT_MODELS) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemini)}`;
+          const body = {
+            contents: [{
+              parts: [{
+                text: `${systemPrompt}\n\nLeanne said: "${promptText}"`
+              }]
+            }]
+          };
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            const msg = errJson?.error?.message || `HTTP ${res.status}`;
+            if (isRateLimitError(res.status, msg)) {
+              state.geminiCooldownUntil = Date.now() + 60000;
+              break;
+            }
+            continue;
+          }
+          const data = await res.json();
+          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (reply) {
+            state.lastProvider = { provider: 'Google Gemini', model, fallbackUsed: false };
+            return reply.replace(/\*+/g, '');
+          }
+        } catch (e) {}
+      }
+    }
+
+    // Tier 2: Free Groq Fallback
     if (groq) {
-      for (const model of MODELS.groqText) {
+      for (const model of GROQ_MODELS) {
         try {
           const reply = await callOpenAICompatible({
             endpoint: 'https://api.groq.com/openai/v1/chat/completions',
             apiKey: groq,
             model,
-            systemText,
-            messages
+            systemPrompt,
+            promptText
           });
-          lastProviderInfo = { provider: 'Groq Free Fallback', model, fallbackUsed: true };
-          if (typeof onProvider === 'function') onProvider(lastProviderInfo);
-          return { reply, ...lastProviderInfo };
-        } catch (err) {
-          errors.push(`Groq (${model}): ${err.message}`);
-        }
+          if (reply) {
+            state.lastProvider = { provider: 'Groq Free Fallback', model, fallbackUsed: true };
+            return reply;
+          }
+        } catch (e) {}
       }
     }
 
+    // Tier 3: Free OpenRouter Fallback
     if (openrouter) {
-      try {
-        const reply = await callOpenAICompatible({
-          endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-          apiKey: openrouter,
-          model: MODELS.openrouterText[0],
-          systemText,
-          messages,
-          extraHeaders: {
-            'HTTP-Referer': window.location.origin || 'https://localhost',
-            'X-Title': "Leanne's Wellness Helper"
-          }
-        });
-        lastProviderInfo = { provider: 'OpenRouter Free Fallback', model: MODELS.openrouterText[0], fallbackUsed: true };
-        if (typeof onProvider === 'function') onProvider(lastProviderInfo);
-        return { reply, ...lastProviderInfo };
-      } catch (err) {
-        errors.push(`OpenRouter: ${err.message}`);
-      }
-    }
-
-    throw new Error(errors.length ? errors.join(' | ') : 'No Groq or OpenRouter fallback key configured.');
-  }
-
-  /**
-   * Explicit Q&A API: window.WellnessCoach.ask(questionOrMessages, opts)
-   */
-  async function ask(input, opts = {}) {
-    const messages = Array.isArray(input)
-      ? input
-      : [{ role: 'user', content: String(input || '').trim() }];
-
-    const snapshot = buildWellnessSnapshot();
-    const systemText = snapshot
-      ? `${SYSTEM_PROMPT}
-
-Leanne's Recent App Context: ${snapshot}`
-      : SYSTEM_PROMPT;
-
-    const { gemini, groq, openrouter } = getKeys();
-    const errors = [];
-    const geminiInCooldown = Date.now() < geminiCooldownUntil;
-
-    if (gemini && !geminiInCooldown) {
-      for (const model of MODELS.geminiText) {
+      for (const model of OPENROUTER_MODELS) {
         try {
-          const reply = await callGeminiChat(gemini, model, systemText, messages);
-          lastProviderInfo = { provider: 'Google Gemini', model, fallbackUsed: false };
-          if (typeof opts.onProvider === 'function') opts.onProvider(lastProviderInfo);
-          if (opts.speakReply && window.FamilyVoice?.speak) window.FamilyVoice.speak(reply);
-          return { reply, ...lastProviderInfo };
-        } catch (err) {
-          errors.push(`Gemini (${model}): ${err.message}`);
-          if (isRateLimitError(err.status, err.message)) {
-            geminiCooldownUntil = Date.now() + 60000;
-            break;
+          const reply = await callOpenAICompatible({
+            endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+            apiKey: openrouter,
+            model,
+            systemPrompt,
+            promptText,
+            extraHeaders: {
+              'HTTP-Referer': window.location.origin || 'https://localhost',
+              'X-Title': "Leanne's Wellness Helper"
+            }
+          });
+          if (reply) {
+            state.lastProvider = { provider: 'OpenRouter Free Fallback', model, fallbackUsed: true };
+            return reply;
           }
-        }
+        } catch (e) {}
       }
     }
 
-    if (groq || openrouter) {
-      try {
-        const fb = await runFallbackChain(systemText, messages, opts.onProvider);
-        if (opts.speakReply && window.FamilyVoice?.speak) window.FamilyVoice.speak(fb.reply);
-        return fb;
-      } catch (err) {
-        errors.push(err.message);
-      }
-    }
-
+    // Tier 4: Retry Gemini once if cooldown skipped it and no fallback keys were set
     if (gemini && geminiInCooldown) {
       try {
-        const reply = await callGeminiChat(gemini, MODELS.geminiText[0], systemText, messages);
-        geminiCooldownUntil = 0;
-        lastProviderInfo = { provider: 'Google Gemini', model: MODELS.geminiText[0], fallbackUsed: false };
-        if (typeof opts.onProvider === 'function') opts.onProvider(lastProviderInfo);
-        if (opts.speakReply && window.FamilyVoice?.speak) window.FamilyVoice.speak(reply);
-        return { reply, ...lastProviderInfo };
-      } catch (err) {
-        errors.push(`Gemini retry: ${err.message}`);
-      }
+        const model = TEXT_MODELS[0];
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemini)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `${systemPrompt}\n\nLeanne said: "${promptText}"` }] }]
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (reply) {
+            state.geminiCooldownUntil = 0;
+            state.lastProvider = { provider: 'Google Gemini', model, fallbackUsed: false };
+            return reply.replace(/\*+/g, '');
+          }
+        }
+      } catch (e) {}
     }
 
-    if (!gemini && !groq && !openrouter) {
-      throw new Error('No AI key saved yet. Add your Google AI Studio key (or a free Groq / OpenRouter key) in Settings.');
-    }
-
-    throw new Error(`All configured AI providers hit rate limits or failed. (${errors.join(' | ')})`);
+    return null;
   }
 
   /* ==========================================================================
-   * Transparent Fetch Failover Wrapper for Existing Inline Gemini Chat Calls
-   * If index.html sends a text generateContent request to Gemini and receives
-   * a 429/503 rate limit, this automatically fulfills it via Groq/OpenRouter
-   * and returns a standard Gemini-shaped JSON Response!
+   * 6. Voice & Text Transcript Command Handler
    * ========================================================================== */
-  window.fetch = async function (resource, init) {
-    const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
-    const isGeminiGenerate =
-      urlStr.includes('generativelanguage.googleapis.com') &&
-      urlStr.includes(':generateContent') &&
-      (init?.method || 'GET').toUpperCase() === 'POST';
+  async function handleVoiceTranscript(rawTranscript) {
+    const clean = (rawTranscript || '').trim();
+    if (!clean) return;
+    const lower = clean.toLowerCase();
 
-    if (!isGeminiGenerate) {
-      return nativeFetch(resource, init);
+    if (window.CoachUI && typeof window.CoachUI.appendMessage === 'function') {
+      window.CoachUI.appendMessage('user', clean);
     }
 
-    let parsedBody = null;
-    try {
-      if (typeof init?.body === 'string') parsedBody = JSON.parse(init.body);
-    } catch (e) {}
-
-    const isTtsRequest = Array.isArray(parsedBody?.generationConfig?.responseModalities) &&
-      parsedBody.generationConfig.responseModalities.includes('AUDIO');
-
-    // Never intercept TTS audio requests (handled by voice.js with IndexedDB cache)
-    if (isTtsRequest || !parsedBody) {
-      return nativeFetch(resource, init);
+    if (lower.includes('start morning') || lower.includes('wake up')) {
+      startRoutine('morning-wake');
+      return;
+    }
+    if (lower.includes('neck') || lower.includes('upper back') || lower.includes('desk')) {
+      startRoutine('neck-desk-relief');
+      return;
+    }
+    if (lower.includes('start chair') || lower.includes('balance') || lower.includes('strength')) {
+      startRoutine('chair-strength');
+      return;
+    }
+    if (lower.includes('evening') || lower.includes('wind down') || lower.includes('tension')) {
+      startRoutine('evening-winddown');
+      return;
+    }
+    if (lower === 'pause' || lower.includes('pause timer') || lower.includes('hold on')) {
+      pauseTimer();
+      replyToUser('Paused. Say resume whenever you are ready.');
+      return;
+    }
+    if (lower === 'resume' || lower.includes('continue')) {
+      resumeTimer();
+      replyToUser('Resuming your routine.');
+      return;
+    }
+    if (lower.includes('next step') || lower === 'next' || lower === 'skip') {
+      nextStep();
+      return;
+    }
+    if (lower.includes('stop routine') || lower.includes('finish routine') || lower === 'done') {
+      completeRoutine();
+      return;
     }
 
-    const res = await nativeFetch(resource, init);
-    if (res.ok || (res.status !== 429 && res.status !== 503)) {
-      return res;
+    if (lower.startsWith('log ') || lower.includes('drank ') || lower.includes('took my') || lower.includes('feeling ')) {
+      if (window.NutritionCoach && typeof window.NutritionCoach.handleVoiceLog === 'function') {
+        const result = window.NutritionCoach.handleVoiceLog(clean);
+        if (result && result.reply) {
+          replyToUser(result.reply);
+          return;
+        }
+      }
+      logQuickCheckIn({ note: clean });
+      replyToUser(`Got it—I logged "${clean}" to your daily wellness notes.`);
+      return;
     }
 
-    const { groq, openrouter } = getKeys();
-    if (!groq && !openrouter) {
-      return res;
+    if (window.NutritionCoach && typeof window.NutritionCoach.answerQuery === 'function') {
+      const nutritionReply = window.NutritionCoach.answerQuery(clean);
+      if (nutritionReply) {
+        replyToUser(nutritionReply);
+        return;
+      }
     }
 
-    try {
-      const sysParts = parsedBody?.systemInstruction?.parts || [];
-      const systemText = sysParts.map((p) => p.text || '').join('
-').trim() || SYSTEM_PROMPT;
-      const messages = (parsedBody?.contents || []).map((c) => ({
-        role: c.role === 'model' ? 'assistant' : 'user',
-        content: (c.parts || []).map((p) => p.text || '').join('
-').trim()
-      })).filter((m) => m.content);
-
-      const fallback = await runFallbackChain(systemText, messages);
-      const syntheticGeminiPayload = {
-        candidates: [
-          {
-            content: {
-              role: 'model',
-              parts: [{ text: fallback.reply }]
-            },
-            finishReason: 'STOP'
-          }
-        ],
-        _fallbackProvider: fallback.provider,
-        _fallbackModel: fallback.model
-      };
-
-      return new Response(JSON.stringify(syntheticGeminiPayload), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    } catch (e) {
-      return res;
+    const aiReply = await askGeminiCoach(clean);
+    if (aiReply) {
+      replyToUser(aiReply);
+      return;
     }
-  };
+
+    let fallback = "I'm right here with you. Take a slow breath, stay hydrated, and let me know if you'd like to start a gentle stretch or log how you're feeling.";
+    if (lower.includes('tired') || lower.includes('fatigue') || lower.includes('sore')) {
+      fallback = "Listen to your body today. A glass of water and our three-minute Evening Tension Release can help gently restore your energy without overdoing it.";
+    } else if (lower.includes('water') || lower.includes('hydrate')) {
+      fallback = "Sipping water steadily throughout the day supports your joints, focus, and energy. Just say 'log water' whenever you finish a glass.";
+    } else if (lower.includes('how am i') || lower.includes('progress') || lower.includes('summary')) {
+      const snap = buildWellnessSnapshot();
+      if (snap) {
+        fallback = `Here is where things stand: ${snap} Keep taking it one gentle step at a time!`;
+      }
+    }
+    replyToUser(fallback);
+  }
+
+  function replyToUser(text) {
+    if (window.CoachUI && typeof window.CoachUI.appendMessage === 'function') {
+      window.CoachUI.appendMessage('coach', text);
+    }
+    speak(text);
+  }
 
   /* ==========================================================================
-   * Settings UI Card (Auto-mounts below Optional AI Coach Key in Settings)
+   * 7. Speech Recognition & Wake-Word Listener
    * ========================================================================== */
-  function renderFallbackSettings(container) {
-    if (!container) return;
+  function initSpeechRecognition() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) return null;
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+
+    rec.onstart = () => {
+      state.isListening = true;
+      syncUI();
+    };
+
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      if (!transcript) return;
+      if (state.wakeWordEnabled && !state.activeRoutine) {
+        const lower = transcript.toLowerCase();
+        if (lower.includes('hey coach') || lower.includes('hi coach') || lower.includes('okay coach')) {
+          const stripped = transcript.replace(/^(hey|hi|okay|ok)\s+coach[,.\s]*/i, '').trim();
+          if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
+            window.CoachUI.openDrawer();
+          }
+          if (stripped) {
+            handleVoiceTranscript(stripped);
+          } else {
+            replyToUser("I'm listening! How can I help?");
+          }
+        }
+      } else {
+        handleVoiceTranscript(transcript);
+      }
+    };
+
+    rec.onerror = () => {
+      state.isListening = false;
+      syncUI();
+    };
+
+    rec.onend = () => {
+      state.isListening = false;
+      syncUI();
+      if (state.wakeWordEnabled && !state.isSpeaking) {
+        setTimeout(() => {
+          try { rec.start(); } catch (e) {}
+        }, 400);
+      }
+    };
+
+    return rec;
+  }
+
+  function startListeningOnce() {
+    if (!state.recognition) state.recognition = initSpeechRecognition();
+    if (!state.recognition) {
+      replyToUser('Voice microphone is not supported in this browser, so you can type your question below anytime.');
+      return;
+    }
+    try {
+      state.recognition.start();
+    } catch (e) {}
+  }
+
+  function toggleWakeWord(enabled) {
+    state.wakeWordEnabled = typeof enabled === 'boolean' ? enabled : !state.wakeWordEnabled;
+    if (state.wakeWordEnabled) {
+      startListeningOnce();
+    } else if (state.recognition) {
+      try { state.recognition.stop(); } catch (e) {}
+    }
+    syncUI();
+  }
+
+  function checkChristmasMorningGreeting() {
+    const now = new Date();
+    const isDec25 = now.getMonth() === 11 && now.getDate() === 25;
+    if (!isDec25) return;
+    if (localStorage.getItem(STORAGE_KEYS.XMAS_SHOWN) === '1') return;
+
+    localStorage.setItem(STORAGE_KEYS.XMAS_SHOWN, '1');
+    setTimeout(() => {
+      if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
+        window.CoachUI.openDrawer();
+      }
+      replyToUser("Merry Christmas, Babydoll! Wishing you a peaceful, joyful morning—whenever you're ready, we've got One More Chance to make today feel wonderful.");
+    }, 900);
+  }
+
+  /* ==========================================================================
+   * 8. Settings UI Card for Free Groq / OpenRouter Chat Fallback Keys
+   * ========================================================================== */
+  function mountFallbackSettingsCard() {
+    if (document.getElementById('wc-fallback-settings-card')) return;
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const saveKeyBtn = buttons.find((b) => /save api key/i.test(b.textContent || ''));
+    const anchor = saveKeyBtn ? saveKeyBtn.parentElement : null;
+    if (!anchor) return;
+
     const keys = getKeys();
-    const activeVoice = localStorage.getItem(KEYS.voiceName) || 'Aoede';
+    const activeVoice = (localStorage.getItem(STORAGE_KEYS.VOICE_NAME) || 'Aoede').trim();
 
-    container.innerHTML = `
-      <div style="background:#26303D; color:#FFFFFF; border-radius:14px; padding:14px; margin-top:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-          <strong style="font-size:0.95rem;">Free Chat Fallback (Groq / OpenRouter)</strong>
-          <span id="wc-badge" style="background:${keys.groq || keys.openrouter ? '#78BE20' : '#4E5A47'}; color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:3px 9px; border-radius:999px;">
-            ${keys.groq || keys.openrouter ? 'Fallback Armed' : 'Optional Backup'}
-          </span>
-        </div>
-        <p style="font-size:0.8rem; color:#CBD5E1; margin:0 0 10px 0; line-height:1.4;">
-          Google AI Studio powers your neural voice (<strong>${activeVoice}</strong>, cached locally) and primary chat. Add a free Groq or OpenRouter key below so coaching Q&amp;A never pauses if Gemini hits a rate limit.
-        </p>
-
-        <label style="display:block; font-size:0.78rem; color:#E2E8F0; margin-bottom:4px;">Optional Free Groq API Key (gsk_...)</label>
-        <input type="password" id="wc-groq-input" value="${keys.groq}" placeholder="gsk_..." style="width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.85rem; margin-bottom:10px;" />
-
-        <label style="display:block; font-size:0.78rem; color:#E2E8F0; margin-bottom:4px;">Optional Free OpenRouter API Key (sk-or-...)</label>
-        <input type="password" id="wc-or-input" value="${keys.openrouter}" placeholder="sk-or-v1-..." style="width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.85rem; margin-bottom:10px;" />
-
-        <div style="display:flex; gap:8px; align-items:center;">
-          <button type="button" id="wc-save-fallbacks-btn" style="flex:1; background:#F37021; color:#FFFFFF; border:none; border-radius:10px; padding:10px; font-weight:800; font-size:0.86rem; cursor:pointer;">Save Fallback Keys</button>
-          <button type="button" id="wc-test-chat-btn" style="background:#475569; color:#FFFFFF; border:none; border-radius:10px; padding:10px 12px; font-weight:700; font-size:0.84rem; cursor:pointer;">Test Chat</button>
-        </div>
-        <div id="wc-fallback-status" style="display:none; margin-top:8px; font-size:0.78rem; padding:8px 10px; border-radius:8px; background:rgba(120,190,32,0.2); border:1px solid #78BE20; line-height:1.35;"></div>
+    const card = document.createElement('div');
+    card.id = 'wc-fallback-settings-card';
+    card.style.cssText = 'background:#26303D; color:#FFFFFF; border-radius:14px; padding:14px; margin-top:12px;';
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+        <strong style="font-size:0.92rem;">Free Chat Fallback (Groq / OpenRouter)</strong>
+        <span id="wc-fb-badge" style="background:${keys.groq || keys.openrouter ? '#78BE20' : '#4E5A47'}; color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:3px 9px; border-radius:999px;">
+          ${keys.groq || keys.openrouter ? 'Fallback Armed' : 'Optional Backup'}
+        </span>
       </div>
+      <p style="font-size:0.78rem; color:#CBD5E1; margin:0 0 10px 0; line-height:1.4;">
+        Google AI Studio powers your neural voice (<strong>${activeVoice}</strong>, cached locally) and primary Q&amp;A. Add a free Groq or OpenRouter key so coaching answers continue smoothly if Gemini hits a rate limit.
+      </p>
+
+      <label style="display:block; font-size:0.76rem; color:#E2E8F0; margin-bottom:4px;">Free Groq API Key (gsk_...)</label>
+      <input type="password" id="wc-groq-key-input" value="${keys.groq}" placeholder="gsk_..." style="width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.85rem; margin-bottom:8px;" />
+
+      <label style="display:block; font-size:0.76rem; color:#E2E8F0; margin-bottom:4px;">Free OpenRouter API Key (sk-or-...)</label>
+      <input type="password" id="wc-or-key-input" value="${keys.openrouter}" placeholder="sk-or-v1-..." style="width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.85rem; margin-bottom:10px;" />
+
+      <div style="display:flex; gap:8px;">
+        <button type="button" id="wc-save-fb-btn" style="flex:1; background:#F37021; color:#FFFFFF; border:none; border-radius:10px; padding:10px; font-weight:800; font-size:0.86rem; cursor:pointer;">Save Fallback Keys</button>
+        <button type="button" id="wc-test-fb-btn" style="background:#475569; color:#FFFFFF; border:none; border-radius:10px; padding:10px 12px; font-weight:700; font-size:0.84rem; cursor:pointer;">Test Q&amp;A</button>
+      </div>
+      <div id="wc-fb-status" style="display:none; margin-top:8px; font-size:0.78rem; padding:8px 10px; border-radius:8px; line-height:1.35;"></div>
     `;
 
-    const statusEl = container.querySelector('#wc-fallback-status');
-    const badgeEl = container.querySelector('#wc-badge');
+    anchor.insertAdjacentElement('afterend', card);
 
-    container.querySelector('#wc-save-fallbacks-btn')?.addEventListener('click', () => {
-      const groqVal = container.querySelector('#wc-groq-input')?.value || '';
-      const orVal = container.querySelector('#wc-or-input')?.value || '';
+    const statusEl = card.querySelector('#wc-fb-status');
+    const badgeEl = card.querySelector('#wc-fb-badge');
+
+    card.querySelector('#wc-save-fb-btn')?.addEventListener('click', () => {
+      const groqVal = card.querySelector('#wc-groq-key-input')?.value || '';
+      const orVal = card.querySelector('#wc-or-key-input')?.value || '';
       saveKeys({ groq: groqVal, openrouter: orVal });
-      const armed = Boolean(groqVal.trim() || orVal.trim());
+      const armed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
       if (badgeEl) {
         badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
         badgeEl.style.background = armed ? '#78BE20' : '#4E5A47';
       }
       if (statusEl) {
         statusEl.style.display = 'block';
-        statusEl.style.background = 'rgba(120,190,32,0.2)';
-        statusEl.style.borderColor = '#78BE20';
+        statusEl.style.background = 'rgba(120,190,32,0.22)';
+        statusEl.style.border = '1px solid #78BE20';
         statusEl.textContent = armed
           ? 'Saved! Coaching Q&A will automatically fail over if Gemini hits a rate limit.'
           : 'Cleared fallback keys. Using Google Gemini only.';
       }
     });
 
-    container.querySelector('#wc-test-chat-btn')?.addEventListener('click', async () => {
+    card.querySelector('#wc-test-fb-btn')?.addEventListener('click', async () => {
       if (statusEl) {
         statusEl.style.display = 'block';
-        statusEl.style.background = 'rgba(243,112,33,0.2)';
-        statusEl.style.borderColor = '#F37021';
-        statusEl.textContent = 'Testing AI coach connection...';
+        statusEl.style.background = 'rgba(243,112,33,0.22)';
+        statusEl.style.border = '1px solid #F37021';
+        statusEl.textContent = 'Testing coach Q&A...';
       }
-      try {
-        const res = await ask('Give me a one-sentence encouraging wellness tip for today.', { speakReply: true });
-        if (statusEl) {
-          statusEl.style.background = 'rgba(120,190,32,0.2)';
-          statusEl.style.borderColor = '#78BE20';
-          statusEl.textContent = `Connected via ${res.provider} (${res.model}): "${res.reply}"`;
-        }
-      } catch (err) {
-        if (statusEl) {
+      const reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
+      if (statusEl) {
+        if (reply) {
+          statusEl.style.background = 'rgba(120,190,32,0.22)';
+          statusEl.style.border = '1px solid #78BE20';
+          statusEl.textContent = `Connected via ${state.lastProvider.provider} (${state.lastProvider.model}): "${reply}"`;
+          speak(reply);
+        } else {
           statusEl.style.background = 'rgba(220,38,38,0.22)';
-          statusEl.style.borderColor = '#F87171';
-          statusEl.textContent = err.message;
+          statusEl.style.border = '1px solid #F87171';
+          statusEl.textContent = 'No response received. Check your Gemini, Groq, or OpenRouter API key above.';
         }
       }
     });
   }
 
-  function autoMountSettingsCard() {
-    if (document.getElementById('wc-fallback-mount')) return;
-    // Look for a dedicated container or mount right after the "Save API Key" button in Settings
-    const buttons = Array.from(document.querySelectorAll('button'));
-    const saveKeyBtn = buttons.find((b) => /save api key/i.test(b.textContent || ''));
-    if (saveKeyBtn && saveKeyBtn.parentElement) {
-      const mount = document.createElement('div');
-      mount.id = 'wc-fallback-mount';
-      saveKeyBtn.parentElement.insertAdjacentElement('afterend', mount);
-      renderFallbackSettings(mount);
+  window.WellnessCoach = {
+    getAllRoutines,
+    saveCustomRoutine,
+    startRoutine,
+    resumeTimer,
+    pauseTimer,
+    nextStep,
+    prevStep,
+    completeRoutine,
+    handleVoiceTranscript,
+    startListeningOnce,
+    toggleWakeWord,
+    getKeys,
+    saveKeys,
+    getLastProvider: () => ({ ...state.lastProvider }),
+    getState: () => ({ ...state })
+  };
+
+  function boot() {
+    if (window.CoachUI && typeof window.CoachUI.init === 'function') {
+      window.CoachUI.init(window.WellnessCoach);
     }
+    mountFallbackSettingsCard();
+    checkChristmasMorningGreeting();
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', autoMountSettingsCard);
+    document.addEventListener('DOMContentLoaded', boot);
   } else {
-    autoMountSettingsCard();
+    boot();
   }
-
-  window.WellnessCoach = {
-    ask,
-    speak: (text, opts) => window.FamilyVoice?.speak?.(text, opts),
-    getKeys,
-    saveKeys,
-    getLastProvider: () => lastProviderInfo,
-    renderFallbackSettings
-  };
 })();
