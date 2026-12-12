@@ -14,10 +14,13 @@
     { id: 'Puck', label: 'Puck (Friendly & Upbeat)' }
   ];
 
+  const ALLOWED_VOICE_IDS = new Set(GEMINI_VOICES.map((v) => v.id));
+
   const TTS_MODELS = [
-    'gemini-2.5-flash-preview-tts',
-    'gemini-2.5-pro-preview-tts',
-    'gemini-3.8-flash'
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-lite-tts',
+    'gemini-3.1-flash-tts-preview',
+    'gemini-2.5-flash-preview-tts'
   ];
 
   let currentAudio = null;
@@ -30,6 +33,15 @@
 
   function cleanKey(raw) {
     return String(raw || '').trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
+  }
+
+  function getSelectedVoiceName() {
+    const raw = String(localStorage.getItem(VOICE_NAME_KEY) || '').trim();
+    if (ALLOWED_VOICE_IDS.has(raw)) return raw;
+    const match = GEMINI_VOICES.find((v) => v.id.toLowerCase() === raw.toLowerCase());
+    const valid = match ? match.id : 'Aoede';
+    if (raw !== valid) localStorage.setItem(VOICE_NAME_KEY, valid);
+    return valid;
   }
 
   function getApiKey() {
@@ -70,6 +82,7 @@
     localStorage.setItem(STORAGE_KEY, check.key);
     if (check.ok) {
       localStorage.setItem(USE_GEMINI_KEY, 'true');
+      getSelectedVoiceName();
       lastError = '';
       lastStatus = check.reason;
     } else {
@@ -179,20 +192,18 @@
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
       if (!res.ok) return [];
       const json = await res.json();
-      const models = (json.models || [])
+      return (json.models || [])
         .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
         .map((m) => String(m.name || '').replace(/^models\//, ''))
-        .filter((name) => /tts|flash/i.test(name));
-      const ttsFirst = models.filter((n) => /tts/i.test(n));
-      const flashRest = models.filter((n) => !/tts/i.test(n));
-      return [...ttsFirst, ...flashRest];
+        .filter((name) => /tts/i.test(name) && !/pro-tts/i.test(name));
     } catch (e) {
       return [];
     }
   }
 
-  async function fetchGeminiAudioBlob(text, apiKey, voiceName) {
+  async function fetchGeminiAudioBlob(text, apiKey, requestedVoice) {
     const errors = [];
+    const safeVoice = ALLOWED_VOICE_IDS.has(requestedVoice) ? requestedVoice : 'Aoede';
     const discovered = await discoverTtsModels(apiKey);
     const candidateModels = Array.from(new Set([...TTS_MODELS, ...discovered]));
 
@@ -200,13 +211,13 @@
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const body = {
-          contents: [{ parts: [{ text: `Read this aloud warmly and naturally: ${text}` }] }],
+          contents: [{ parts: [{ text }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
                 prebuiltVoiceConfig: {
-                  voiceName: voiceName || 'Aoede'
+                  voiceName: safeVoice
                 }
               }
             }
@@ -310,7 +321,7 @@
     stop();
 
     const rate = parseFloat(localStorage.getItem(RATE_KEY) || '0.96') || 0.96;
-    const voiceName = localStorage.getItem(VOICE_NAME_KEY) || 'Aoede';
+    const voiceName = getSelectedVoiceName();
     const check = validateKey(getApiKey());
     const useGemini = check.ok && localStorage.getItem(USE_GEMINI_KEY) !== 'false';
 
@@ -386,7 +397,7 @@
   function renderPicker(container) {
     if (!container) return;
     const check = validateKey(getApiKey());
-    const savedVoice = localStorage.getItem(VOICE_NAME_KEY) || 'Aoede';
+    const savedVoice = getSelectedVoiceName();
     const savedRate = localStorage.getItem(RATE_KEY) || '0.96';
 
     const badgeText = check.ok ? 'AI Voice + Lip-Sync Ready' : 'Offline Neural Mode';
@@ -447,12 +458,13 @@
     const audBtn = container.querySelector('#fv-audition-btn');
     if (audBtn) {
       audBtn.addEventListener('click', () => {
+        const activeVoice = getSelectedVoiceName();
         if (diagBox) {
           diagBox.style.display = 'block';
           diagBox.style.background = 'rgba(243,112,33,0.22)';
           diagBox.style.borderColor = '#F37021';
           diagBox.textContent = check.ok
-            ? `Connecting to Gemini (${localStorage.getItem(VOICE_NAME_KEY) || 'Aoede'})...`
+            ? `Connecting to Gemini (${activeVoice})...`
             : (check.reason + ' Playing device voice fallback...');
         }
         speak("Hi Leanne! I'm your wellness coach. Take a gentle breath in, and let's have a wonderful day.", {
