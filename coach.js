@@ -114,12 +114,9 @@
   }
 
   function saveKeys(opts) {
-    var gemini = opts.gemini;
-    var groq = opts.groq;
-    var openrouter = opts.openrouter;
-
-    if (gemini !== undefined) {
-      var k = cleanKey(gemini);
+    if (!opts) return;
+    if (opts.gemini !== undefined) {
+      var k = cleanKey(opts.gemini);
       localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, k);
       if (window.FamilyVoice && typeof window.FamilyVoice.setApiKey === 'function') {
         window.FamilyVoice.setApiKey(k);
@@ -127,16 +124,16 @@
         localStorage.setItem(STORAGE_KEYS.USE_GEMINI, 'true');
       }
     }
-    if (groq !== undefined) localStorage.setItem(STORAGE_KEYS.GROQ_KEY, cleanKey(groq));
-    if (openrouter !== undefined) localStorage.setItem(STORAGE_KEYS.OPENROUTER_KEY, cleanKey(openrouter));
+    if (opts.groq !== undefined) localStorage.setItem(STORAGE_KEYS.GROQ_KEY, cleanKey(opts.groq));
+    if (opts.openrouter !== undefined) localStorage.setItem(STORAGE_KEYS.OPENROUTER_KEY, cleanKey(opts.openrouter));
 
     try {
       var raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (raw) {
         var parsed = JSON.parse(raw);
-        if (gemini !== undefined) parsed.apiKey = cleanKey(gemini);
-        if (groq !== undefined) parsed.groqApiKey = cleanKey(groq);
-        if (openrouter !== undefined) parsed.openrouterApiKey = cleanKey(openrouter);
+        if (opts.gemini !== undefined) parsed.apiKey = cleanKey(opts.gemini);
+        if (opts.groq !== undefined) parsed.groqApiKey = cleanKey(opts.groq);
+        if (opts.openrouter !== undefined) parsed.openrouterApiKey = cleanKey(opts.openrouter);
         localStorage.setItem(STORAGE_KEYS.MAIN_DATA, JSON.stringify(parsed));
       }
     } catch (e) {}
@@ -193,7 +190,7 @@
         var data = JSON.parse(rawMain);
         var today = new Date().toISOString().slice(0, 10);
         var logs = Array.isArray(data.logs) ? data.logs : [];
-        var todayLog = logs.find(function (l) { return String(l.date || '').indexOf(today) === 0; }) || logs[0];
+        var todayLog = logs.find(function (l) { return String(l.date || '').startsWith(today); }) || logs[0];
         if (todayLog) {
           var bits = [];
           if (todayLog.energy) bits.push('energy ' + todayLog.energy + '/5');
@@ -230,10 +227,10 @@
     if (!text) return;
     state.isSpeaking = true;
 
-    function finish() {
+    var finish = function () {
       state.isSpeaking = false;
       if (typeof onDone === 'function') onDone();
-    }
+    };
 
     if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
       window.FamilyVoice.speak(text, { onEnd: finish });
@@ -269,9 +266,7 @@
 
   function releaseWakeLock() {
     if (state.wakeLock) {
-      try {
-        state.wakeLock.release();
-      } catch (e) {}
+      try { state.wakeLock.release(); } catch (e) {}
       state.wakeLock = null;
     }
   }
@@ -431,20 +426,20 @@
     );
   }
 
-  async function callOpenAICompatible(opts) {
+  async function callOpenAICompatible(cfg) {
     var headers = Object.assign({
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + opts.apiKey
-    }, opts.extraHeaders || {});
+      'Authorization': 'Bearer ' + cfg.apiKey
+    }, cfg.extraHeaders || {});
 
-    var res = await fetch(opts.endpoint, {
+    var res = await fetch(cfg.endpoint, {
       method: 'POST',
       headers: headers,
       body: JSON.stringify({
-        model: opts.model,
+        model: cfg.model,
         messages: [
-          { role: 'system', content: opts.systemPrompt },
-          { role: 'user', content: opts.promptText }
+          { role: 'system', content: cfg.systemPrompt },
+          { role: 'user', content: cfg.promptText }
         ],
         temperature: 0.7,
         max_tokens: 350
@@ -469,10 +464,7 @@
     if (!navigator.onLine) return null;
 
     var keys = getKeys();
-    var gemini = keys.gemini;
-    var groq = keys.groq;
-    var openrouter = keys.openrouter;
-    if (!gemini && !groq && !openrouter) return null;
+    if (!keys.gemini && !keys.groq && !keys.openrouter) return null;
 
     var snapshot = buildWellnessSnapshot();
     var systemParts = [
@@ -486,66 +478,66 @@
     var fullUserPrompt = systemPrompt + ' Leanne said: "' + promptText + '"';
     var geminiInCooldown = Date.now() < state.geminiCooldownUntil;
 
-    if (gemini && !geminiInCooldown) {
+    if (keys.gemini && !geminiInCooldown) {
       for (var i = 0; i < TEXT_MODELS.length; i++) {
-        var model = TEXT_MODELS[i];
+        var gModel = TEXT_MODELS[i];
         try {
-          var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(gemini);
-          var res = await fetch(url, {
+          var gUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + gModel + ':generateContent?key=' + encodeURIComponent(keys.gemini);
+          var gRes = await fetch(gUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{ parts: [{ text: fullUserPrompt }] }]
             })
           });
-          if (!res.ok) {
-            var errJson = await res.json().catch(function () { return {}; });
-            var msg = (errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status);
-            if (isRateLimitError(res.status, msg)) {
+          if (!gRes.ok) {
+            var gErr = await gRes.json().catch(function () { return {}; });
+            var gMsg = (gErr && gErr.error && gErr.error.message) || ('HTTP ' + gRes.status);
+            if (isRateLimitError(gRes.status, gMsg)) {
               state.geminiCooldownUntil = Date.now() + 60000;
               break;
             }
             continue;
           }
-          var data = await res.json();
-          var reply = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text
-            ? data.candidates[0].content.parts[0].text.trim()
+          var gData = await gRes.json();
+          var gReply = gData && gData.candidates && gData.candidates[0] && gData.candidates[0].content && gData.candidates[0].content.parts && gData.candidates[0].content.parts[0] && gData.candidates[0].content.parts[0].text
+            ? gData.candidates[0].content.parts[0].text.trim()
             : '';
-          if (reply) {
-            state.lastProvider = { provider: 'Google Gemini', model: model, fallbackUsed: false };
-            return reply.replace(/\*+/g, '');
+          if (gReply) {
+            state.lastProvider = { provider: 'Google Gemini', model: gModel, fallbackUsed: false };
+            return gReply.replace(/\*+/g, '');
           }
         } catch (e) {}
       }
     }
 
-    if (groq) {
-      for (var g = 0; g < GROQ_MODELS.length; g++) {
-        var gModel = GROQ_MODELS[g];
+    if (keys.groq) {
+      for (var j = 0; j < GROQ_MODELS.length; j++) {
+        var groqModel = GROQ_MODELS[j];
         try {
-          var gReply = await callOpenAICompatible({
+          var groqReply = await callOpenAICompatible({
             endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-            apiKey: groq,
-            model: gModel,
+            apiKey: keys.groq,
+            model: groqModel,
             systemPrompt: systemPrompt,
             promptText: promptText
           });
-          if (gReply) {
-            state.lastProvider = { provider: 'Groq Free Fallback', model: gModel, fallbackUsed: true };
-            return gReply;
+          if (groqReply) {
+            state.lastProvider = { provider: 'Groq Free Fallback', model: groqModel, fallbackUsed: true };
+            return groqReply;
           }
         } catch (e) {}
       }
     }
 
-    if (openrouter) {
-      for (var o = 0; o < OPENROUTER_MODELS.length; o++) {
-        var oModel = OPENROUTER_MODELS[o];
+    if (keys.openrouter) {
+      for (var k = 0; k < OPENROUTER_MODELS.length; k++) {
+        var orModel = OPENROUTER_MODELS[k];
         try {
-          var oReply = await callOpenAICompatible({
+          var orReply = await callOpenAICompatible({
             endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-            apiKey: openrouter,
-            model: oModel,
+            apiKey: keys.openrouter,
+            model: orModel,
             systemPrompt: systemPrompt,
             promptText: promptText,
             extraHeaders: {
@@ -553,12 +545,37 @@
               'X-Title': "Leanne's Wellness Helper"
             }
           });
-          if (oReply) {
-            state.lastProvider = { provider: 'OpenRouter Free Fallback', model: oModel, fallbackUsed: true };
-            return oReply;
+          if (orReply) {
+            state.lastProvider = { provider: 'OpenRouter Free Fallback', model: orModel, fallbackUsed: true };
+            return orReply;
           }
         } catch (e) {}
       }
+    }
+
+    if (keys.gemini && geminiInCooldown) {
+      try {
+        var retryModel = TEXT_MODELS[0];
+        var rUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + retryModel + ':generateContent?key=' + encodeURIComponent(keys.gemini);
+        var rRes = await fetch(rUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: fullUserPrompt }] }]
+          })
+        });
+        if (rRes.ok) {
+          var rData = await rRes.json();
+          var rReply = rData && rData.candidates && rData.candidates[0] && rData.candidates[0].content && rData.candidates[0].content.parts && rData.candidates[0].content.parts[0] && rData.candidates[0].content.parts[0].text
+            ? rData.candidates[0].content.parts[0].text.trim()
+            : '';
+          if (rReply) {
+            state.geminiCooldownUntil = 0;
+            state.lastProvider = { provider: 'Google Gemini', model: retryModel, fallbackUsed: false };
+            return rReply.replace(/\*+/g, '');
+          }
+        }
+      } catch (e) {}
     }
 
     return null;
@@ -637,7 +654,7 @@
 
     var fallback = "I'm right here with you. Take a slow breath, stay hydrated, and let me know if you'd like to start a gentle stretch or log how you're feeling.";
     if (lower.indexOf('tired') !== -1 || lower.indexOf('fatigue') !== -1 || lower.indexOf('sore') !== -1) {
-      fallback = 'Listen to your body today. A glass of water and our three-minute Evening Tension Release can help gently restore your energy without overdoing it.';
+      fallback = "Listen to your body today. A glass of water and our three-minute Evening Tension Release can help gently restore your energy without overdoing it.";
     } else if (lower.indexOf('water') !== -1 || lower.indexOf('hydrate') !== -1) {
       fallback = "Sipping water steadily throughout the day supports your joints, focus, and energy. Just say 'log water' whenever you finish a glass.";
     } else if (lower.indexOf('how am i') !== -1 || lower.indexOf('progress') !== -1 || lower.indexOf('summary') !== -1) {
@@ -764,7 +781,7 @@
 
     var keys = getKeys();
     var activeVoice = (localStorage.getItem(STORAGE_KEYS.VOICE_NAME) || 'Aoede').trim();
-    var isArmed = Boolean(keys.groq || keys.openrouter);
+    var hasBackup = Boolean(keys.groq || keys.openrouter);
 
     var card = document.createElement('div');
     card.id = 'wc-fallback-settings-card';
@@ -780,8 +797,8 @@
     var badgeEl = document.createElement('span');
     badgeEl.id = 'wc-fb-badge';
     badgeEl.style.cssText = 'color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:4px 9px; border-radius:999px; white-space:nowrap;';
-    badgeEl.style.background = isArmed ? '#78BE20' : '#4E5A47';
-    badgeEl.textContent = isArmed ? 'Fallback Armed' : 'Optional Backup';
+    badgeEl.style.background = hasBackup ? '#78BE20' : '#4E5A47';
+    badgeEl.textContent = hasBackup ? 'Fallback Armed' : 'Optional Backup';
 
     header.appendChild(title);
     header.appendChild(badgeEl);
