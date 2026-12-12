@@ -27,8 +27,9 @@
 
   var OPENROUTER_MODELS = [
     'openrouter/free',
-    'meta-llama/llama-3.3-70b-instruct:free',
-    'google/gemma-3-27b-it:free'
+    'qwen/qwen3-next-80b-a3b-instruct:free',
+    'nvidia/nemotron-3-super-120b-a12b:free',
+    'stepfun/step-3.5-flash:free'
   ];
 
   var DEFAULT_ROUTINES = [
@@ -791,7 +792,7 @@
       var canvases = document.querySelectorAll('canvas');
       for (var i = 0; i < canvases.length; i++) {
         var c = canvases[i];
-        if (c.offsetWidth >= 120 && c.offsetHeight >= 120) {
+        if (c.offsetWidth >= 100 && c.offsetHeight >= 100) {
           stage = c.parentElement || c;
           break;
         }
@@ -800,7 +801,6 @@
 
     if (!stage) return;
 
-    // Walk up to find the scrollable drawer container and ensure ancestors don't break sticky
     var scrollContainer = null;
     var parent = stage.parentElement;
     while (parent && parent !== document.body) {
@@ -816,7 +816,6 @@
       parent = parent.parentElement;
     }
 
-    // Also keep the orange header bar pinned above the stage if it sits inside the same scroller
     if (scrollContainer) {
       var headerBar = scrollContainer.firstElementChild;
       if (headerBar && headerBar !== stage && !headerBar.contains(stage)) {
@@ -836,13 +835,12 @@
     stage.style.zIndex = '35';
     stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.18)';
 
-    // Compact height when scrolled down so both the 3D coach and chat input fit on screen
     if (scrollContainer && !stage.dataset.wcScrollBound) {
       stage.dataset.wcScrollBound = '1';
       stage.style.transition = 'max-height 0.2s ease, height 0.2s ease';
       scrollContainer.addEventListener('scroll', function () {
         if (scrollContainer.scrollTop > 40) {
-          stage.style.maxHeight = '175px';
+          stage.style.maxHeight = '165px';
         } else {
           stage.style.maxHeight = '';
         }
