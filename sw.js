@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leanne-wellness-v27';
+const CACHE_NAME = 'leanne-wellness-v29';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,6 @@ const ASSETS = [
   './voice.js',
   './nutrition.js',
   './coach-avatar.png',
-  './coach-talk.mp4',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

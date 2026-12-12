@@ -195,23 +195,37 @@
         max-width: 480px;
         height: 62%;
       }
-      #coach-portrait-card img,
-      #coach-portrait-card video {
-        position: absolute;
-        inset: 4px;
-        width: calc(100% - 8px);
-        height: calc(100% - 8px);
+      #coach-portrait-inner {
+        position: relative;
+        width: 100%;
+        height: 100%;
         border-radius: 14px;
+        overflow: hidden;
+        background: #FFFFFF;
+      }
+      #coach-portrait-inner img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
         object-fit: cover;
         object-position: center 12%;
-        background: #FFFFFF;
         display: block;
       }
       #coach-talk-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center 12%;
+        transform: scale(1.18);
+        transform-origin: center 22%;
         opacity: 0;
         transition: opacity 0.18s ease;
         pointer-events: none;
         z-index: 2;
+        display: block;
       }
       #coach-talk-video.visible {
         opacity: 1;
@@ -224,7 +238,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        background: rgba(31, 36, 33, 0.84);
+        background: rgba(31, 36, 33, 0.86);
         color: #FFFFFF;
         padding: 5px 12px;
         border-radius: 999px;
@@ -541,11 +555,13 @@
           <div id="coach-stage-wrap">
             <div id="coach-2d-stage">
               <div id="coach-portrait-card">
-                <img id="coach-idle-img" src="./coach-avatar.png" alt="Wellness Coach" onerror="this.style.display='none'"/>
-                <video id="coach-talk-video" src="./coach-talk.mp4" poster="./coach-avatar.png" muted loop playsinline preload="auto"></video>
-                <div id="coach-2d-status-row">
-                  <span id="coach-2d-status">Studio Coach &bull; Ready</span>
-                  <div id="coach-eq-bars"><span></span><span></span><span></span><span></span></div>
+                <div id="coach-portrait-inner">
+                  <img id="coach-idle-img" src="./coach-avatar.png" alt="Wellness Coach" onerror="this.style.display='none'"/>
+                  <video id="coach-talk-video" src="./coach-talk.mp4" poster="./coach-avatar.png" muted loop playsinline preload="auto"></video>
+                  <div id="coach-2d-status-row">
+                    <span id="coach-2d-status">Studio Coach &bull; Ready</span>
+                    <div id="coach-eq-bars"><span></span><span></span><span></span><span></span></div>
+                  </div>
                 </div>
               </div>
             </div>
