@@ -16,7 +16,8 @@
 
   const TTS_MODELS = [
     'gemini-2.5-flash-preview-tts',
-    'gemini-2.0-flash'
+    'gemini-2.5-pro-preview-tts',
+    'gemini-3.8-flash'
   ];
 
   let currentAudio = null;
@@ -173,13 +174,33 @@
     return new Blob([bytes], { type: mimeType });
   }
 
+  async function discoverTtsModels(apiKey) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const models = (json.models || [])
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter((name) => /tts|flash/i.test(name));
+      const ttsFirst = models.filter((n) => /tts/i.test(n));
+      const flashRest = models.filter((n) => !/tts/i.test(n));
+      return [...ttsFirst, ...flashRest];
+    } catch (e) {
+      return [];
+    }
+  }
+
   async function fetchGeminiAudioBlob(text, apiKey, voiceName) {
-    let latestErr = 'Unknown Gemini TTS error';
-    for (const model of TTS_MODELS) {
+    const errors = [];
+    const discovered = await discoverTtsModels(apiKey);
+    const candidateModels = Array.from(new Set([...TTS_MODELS, ...discovered]));
+
+    for (const model of candidateModels) {
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const body = {
-          contents: [{ parts: [{ text }] }],
+          contents: [{ parts: [{ text: `Read this aloud warmly and naturally: ${text}` }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -204,7 +225,7 @@
             const errJson = await res.json();
             if (errJson?.error?.message) errMsg = `${res.status}: ${errJson.error.message}`;
           } catch (e) {}
-          latestErr = `${model} -> ${errMsg}`;
+          errors.push(`${model}: ${errMsg}`);
           continue;
         }
 
@@ -212,7 +233,7 @@
         const parts = json?.candidates?.[0]?.content?.parts || [];
         const audioPart = parts.find((p) => p.inlineData && p.inlineData.data);
         if (!audioPart) {
-          latestErr = `${model} returned no audio data.`;
+          errors.push(`${model}: returned no audio data.`);
           continue;
         }
 
@@ -226,10 +247,10 @@
         }
         return { blob: base64ToBlob(b64, mime || 'audio/wav'), model };
       } catch (err) {
-        latestErr = `Network error calling ${model} (check internet or VPN): ${err.message || err}`;
+        errors.push(`${model}: ${err.message || err}`);
       }
     }
-    throw new Error(latestErr);
+    throw new Error(errors.join(' | ') || 'No working Gemini TTS model found.');
   }
 
   function stop() {
@@ -395,7 +416,7 @@
         </div>
         <input type="range" id="fv-rate-slider" min="0.75" max="1.25" step="0.02" value="${savedRate}" style="width:100%; accent-color:#F37021; margin-bottom:10px;" />
 
-        <div id="fv-diag-box" style="display:${lastError || lastStatus ? 'block' : 'none'}; background:${lastError ? 'rgba(220,38,38,0.22)' : 'rgba(120,190,32,0.22)'}; border:1px solid ${lastError ? '#F87171' : '#78BE20'}; color:#FFFFFF; font-size:0.78rem; padding:8px 10px; border-radius:10px; margin-bottom:10px; line-height:1.35;">
+        <div id="fv-diag-box" style="display:${lastError || lastStatus ? 'block' : 'none'}; background:${lastError ? 'rgba(220,38,38,0.22)' : 'rgba(120,190,32,0.22)'}; border:1px solid ${lastError ? '#F87171' : '#78BE20'}; color:#FFFFFF; font-size:0.78rem; padding:8px 10px; border-radius:10px; margin-bottom:10px; line-height:1.35; word-break:break-word;">
           ${lastError || lastStatus}
         </div>
 
