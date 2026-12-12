@@ -8,8 +8,8 @@
 
   const GEMINI_VOICES = [
     { id: 'Aoede', label: 'Aoede (Warm & Natural Female)' },
-    { id: 'Kore', label: 'Kore (Calm & Soothing Female)' },
     { id: 'Leda', label: 'Leda (Bright & Encouraging Female)' },
+    { id: 'Kore', label: 'Kore (Calm & Soothing Female)' },
     { id: 'Zephyr', label: 'Zephyr (Gentle & Clear)' },
     { id: 'Puck', label: 'Puck (Friendly & Upbeat)' }
   ];
@@ -30,6 +30,63 @@
   let lastError = '';
   let lastStatus = '';
   const levelListeners = new Set();
+
+  /* ==========================================================================
+   * Local IndexedDB Audio Cache (Aoede / Leda Offline & Quota-Saving Playback)
+   * ========================================================================== */
+  const AudioCache = {
+    dbPromise: null,
+    open() {
+      if (this.dbPromise) return this.dbPromise;
+      this.dbPromise = new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
+        const req = indexedDB.open('LeanneWellnessAudioCache_v1', 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('clips')) {
+            db.createObjectStore('clips', { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      return this.dbPromise;
+    },
+    async keyFor(voiceName, text) {
+      const raw = `${voiceName}::${String(text || '').trim().toLowerCase()}`;
+      if (crypto?.subtle) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      return raw.slice(0, 180);
+    },
+    async get(voiceName, text) {
+      try {
+        const db = await this.open();
+        const id = await this.keyFor(voiceName, text);
+        return await new Promise((resolve) => {
+          const tx = db.transaction('clips', 'readonly');
+          const req = tx.objectStore('clips').get(id);
+          req.onsuccess = () => resolve(req.result?.blob || null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (e) {
+        return null;
+      }
+    },
+    async set(voiceName, text, blob) {
+      try {
+        const db = await this.open();
+        const id = await this.keyFor(voiceName, text);
+        await new Promise((resolve) => {
+          const tx = db.transaction('clips', 'readwrite');
+          tx.objectStore('clips').put({ id, voiceName, blob, savedAt: Date.now() });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch (e) {}
+    }
+  };
 
   function cleanKey(raw) {
     return String(raw || '').trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
@@ -316,6 +373,58 @@
     }
   }
 
+  async function playBlobWithAnalyser(blob, rate, cleanText, onEnd) {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.playbackRate = rate;
+    currentAudio = audio;
+
+    try {
+      const AudioContextCls = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextCls) {
+        if (!audioCtx) audioCtx = new AudioContextCls();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+        const src = audioCtx.createMediaElementSource(audio);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        src.connect(analyser);
+        analyser.connect(audioCtx.destination);
+      }
+    } catch (e) {
+      analyser = null;
+    }
+
+    audio.onplay = () => {
+      if (analyser) startLevelLoop();
+      else {
+        const sim = setInterval(() => {
+          if (!currentAudio || currentAudio.paused || currentAudio.ended) {
+            clearInterval(sim);
+            emitLevel(0);
+          } else {
+            emitLevel(0.3 + Math.random() * 0.5);
+          }
+        }, 110);
+      }
+    };
+
+    audio.onended = () => {
+      URL.revokeObjectURL(url);
+      stopLevelLoop();
+      currentAudio = null;
+      if (onEnd) onEnd();
+    };
+
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      stopLevelLoop();
+      currentAudio = null;
+      speakOffline(cleanText, rate, onEnd);
+    };
+
+    await audio.play();
+  }
+
   async function speak(text, opts = {}) {
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
@@ -326,62 +435,25 @@
     const check = validateKey(getApiKey());
     const useGemini = check.ok && localStorage.getItem(USE_GEMINI_KEY) !== 'false';
 
+    // 1. Check local IndexedDB cache first (works offline & saves Gemini TTS quota)
+    const cachedBlob = await AudioCache.get(voiceName, cleanText);
+    if (cachedBlob) {
+      lastError = '';
+      lastStatus = `Playing ${voiceName} (Saved Locally)`;
+      if (typeof opts.onStatus === 'function') opts.onStatus({ ok: true, message: lastStatus });
+      await playBlobWithAnalyser(cachedBlob, rate, cleanText, opts.onEnd);
+      return;
+    }
+
+    // 2. Fetch fresh neural voice from Google AI Studio and cache it locally
     if (useGemini && navigator.onLine) {
       try {
         const { blob, model } = await fetchGeminiAudioBlob(cleanText, check.key, voiceName);
+        await AudioCache.set(voiceName, cleanText, blob);
         lastError = '';
         lastStatus = `Playing ${voiceName} via ${model}`;
         if (typeof opts.onStatus === 'function') opts.onStatus({ ok: true, message: lastStatus });
-
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        audio.playbackRate = rate;
-        currentAudio = audio;
-
-        try {
-          const AudioContextCls = window.AudioContext || window.webkitAudioContext;
-          if (AudioContextCls) {
-            if (!audioCtx) audioCtx = new AudioContextCls();
-            if (audioCtx.state === 'suspended') await audioCtx.resume();
-            const src = audioCtx.createMediaElementSource(audio);
-            analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 64;
-            src.connect(analyser);
-            analyser.connect(audioCtx.destination);
-          }
-        } catch (e) {
-          analyser = null;
-        }
-
-        audio.onplay = () => {
-          if (analyser) startLevelLoop();
-          else {
-            const sim = setInterval(() => {
-              if (!currentAudio || currentAudio.paused || currentAudio.ended) {
-                clearInterval(sim);
-                emitLevel(0);
-              } else {
-                emitLevel(0.3 + Math.random() * 0.5);
-              }
-            }, 110);
-          }
-        };
-
-        audio.onended = () => {
-          URL.revokeObjectURL(url);
-          stopLevelLoop();
-          currentAudio = null;
-          if (opts.onEnd) opts.onEnd();
-        };
-
-        audio.onerror = () => {
-          URL.revokeObjectURL(url);
-          stopLevelLoop();
-          currentAudio = null;
-          speakOffline(cleanText, rate, opts.onEnd);
-        };
-
-        await audio.play();
+        await playBlobWithAnalyser(blob, rate, cleanText, opts.onEnd);
         return;
       } catch (err) {
         lastError = err.message || String(err);
@@ -392,6 +464,7 @@
       if (typeof opts.onStatus === 'function') opts.onStatus({ ok: false, message: lastError });
     }
 
+    // 3. Fallback to device neural speech
     speakOffline(cleanText, rate, opts.onEnd);
   }
 
@@ -401,7 +474,7 @@
     const savedVoice = normalizeVoiceName(localStorage.getItem(VOICE_NAME_KEY));
     const savedRate = localStorage.getItem(RATE_KEY) || '0.96';
 
-    const badgeText = check.ok ? 'AI Voice + Lip-Sync Ready' : 'Offline Neural Mode';
+    const badgeText = check.ok ? 'AI Voice + Local Cache Ready' : 'Offline Neural Mode';
     const badgeBg = check.ok ? '#78BE20' : '#4E5A47';
 
     container.innerHTML = `
@@ -412,7 +485,7 @@
         </div>
 
         <div style="font-size:0.78rem; color:#CBD5E1; margin-bottom:6px;">
-          ${check.ok ? 'Gemini AI Voice (Warm &amp; Natural)' : 'Offline Device Voice (Works Without Internet)'}
+          ${check.ok ? 'Gemini AI Voice (Aoede / Leda + Offline Audio Cache)' : 'Offline Device Voice (Works Without Internet)'}
         </div>
 
         <select id="fv-voice-select" style="width:100%; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.86rem; margin-bottom:10px;">
