@@ -227,9 +227,9 @@
       #coach-mouth-cavity {
         position: absolute;
         left: 48.2%;
-        top: 63.2%;
-        width: 11%;
-        height: 3.8%;
+        top: 56.2%;
+        width: 10.5%;
+        height: 3.4%;
         transform: translate(-50%, -50%) scaleY(0);
         border-radius: 38% 38% 52% 52%;
         background: radial-gradient(ellipse at 50% 35%, #5c1d1a 0%, #360e0c 75%, #240807 100%);
@@ -249,9 +249,9 @@
         display: block;
         z-index: 3;
         pointer-events: none;
-        clip-path: polygon(38% 62.5%, 59% 62.5%, 57% 81%, 48.2% 84%, 40% 81%);
-        -webkit-mask-image: radial-gradient(ellipse 11% 11% at 48.2% 72%, #000 56%, transparent 100%);
-        mask-image: radial-gradient(ellipse 11% 11% at 48.2% 72%, #000 56%, transparent 100%);
+        clip-path: polygon(39% 55.6%, 58% 55.6%, 56% 73%, 48.2% 76%, 41% 73%);
+        -webkit-mask-image: radial-gradient(ellipse 10.5% 10% at 48.2% 64.5%, #000 56%, transparent 100%);
+        mask-image: radial-gradient(ellipse 10.5% 10% at 48.2% 64.5%, #000 56%, transparent 100%);
         will-change: transform;
       }
       #coach-talk-video {
@@ -483,7 +483,7 @@
 
     if (jaw && cavity) {
       if (speaking && !videoReady) {
-        const dropPx = Math.min(5.0, clamped * 8.5);
+        const dropPx = Math.min(4.8, clamped * 8.2);
         const squeezeX = 1 - Math.min(0.025, clamped * 0.035);
         jaw.style.transform = `translateY(${dropPx.toFixed(2)}px) scaleX(${squeezeX.toFixed(3)})`;
         cavity.style.opacity = Math.min(0.88, clamped * 1.45).toFixed(2);
