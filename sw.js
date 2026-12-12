@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leanne-wellness-v26';
+const CACHE_NAME = 'leanne-wellness-v27';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   './voice.js',
   './nutrition.js',
   './coach-avatar.png',
+  './coach-talk.mp4',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -34,7 +35,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  const isHeavyStatic = /\.(png|svg|jpg|jpeg|webp)$/i.test(url.pathname);
+  const isHeavyStatic = /\.(png|svg|jpg|jpeg|webp|mp4)$/i.test(url.pathname);
 
   if (isHeavyStatic) {
     event.respondWith(
