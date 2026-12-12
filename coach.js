@@ -782,24 +782,48 @@
     }, 900);
   }
 
-  function pinCoachAvatarStage() {
-    var stage = document.getElementById('coach-stage-box')
+  function findCoachStage() {
+    var byId = document.getElementById('coach-stage-box')
       || document.getElementById('coach-3d-stage')
       || document.querySelector('[data-coach-stage]')
       || document.querySelector('.coach-stage');
+    if (byId) return byId;
 
-    if (!stage) {
-      var canvases = document.querySelectorAll('canvas');
-      for (var i = 0; i < canvases.length; i++) {
-        var c = canvases[i];
-        if (c.offsetWidth >= 100 && c.offsetHeight >= 100) {
-          stage = c.parentElement || c;
+    var canvases = document.querySelectorAll('canvas');
+    for (var i = 0; i < canvases.length; i++) {
+      var c = canvases[i];
+      if (c.offsetWidth >= 80 && c.offsetHeight >= 80) {
+        var box = c.parentElement || c;
+        if (box.parentElement && box.parentElement.querySelector('img, button')) {
+          var rect = box.parentElement.getBoundingClientRect();
+          if (rect.height > 100 && rect.height < 520) {
+            return box.parentElement;
+          }
+        }
+        return box;
+      }
+    }
+    return null;
+  }
+
+  function pinCoachAvatarStage() {
+    var stage = findCoachStage();
+    if (!stage) return;
+
+    var headerBar = null;
+    var closeBtns = document.querySelectorAll('button');
+    for (var i = 0; i < closeBtns.length; i++) {
+      if (String(closeBtns[i].textContent || '').trim() === 'Close') {
+        var hdr = closeBtns[i].parentElement;
+        while (hdr && hdr !== document.body && hdr.getBoundingClientRect().width < 320) {
+          hdr = hdr.parentElement;
+        }
+        if (hdr && hdr !== document.body) {
+          headerBar = hdr;
           break;
         }
       }
     }
-
-    if (!stage) return;
 
     var scrollContainer = null;
     var parent = stage.parentElement;
@@ -816,35 +840,37 @@
       parent = parent.parentElement;
     }
 
-    if (scrollContainer) {
-      var headerBar = scrollContainer.firstElementChild;
-      if (headerBar && headerBar !== stage && !headerBar.contains(stage)) {
-        headerBar.style.position = 'sticky';
-        headerBar.style.top = '0px';
-        headerBar.style.zIndex = '40';
-        var hRect = headerBar.getBoundingClientRect();
-        stage.style.top = Math.round(hRect.height || 52) + 'px';
-      } else {
-        stage.style.top = '0px';
-      }
-    } else {
-      stage.style.top = '0px';
+    var topOffset = 0;
+    if (headerBar && scrollContainer && scrollContainer.contains(headerBar)) {
+      headerBar.style.position = 'sticky';
+      headerBar.style.top = '0px';
+      headerBar.style.zIndex = '50';
+      topOffset = Math.round(headerBar.getBoundingClientRect().height || 52);
     }
 
     stage.style.position = 'sticky';
-    stage.style.zIndex = '35';
+    stage.style.top = topOffset + 'px';
+    stage.style.zIndex = '45';
     stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.18)';
 
-    if (scrollContainer && !stage.dataset.wcScrollBound) {
+    var scroller = scrollContainer || window;
+    if (!stage.dataset.wcScrollBound) {
       stage.dataset.wcScrollBound = '1';
-      stage.style.transition = 'max-height 0.2s ease, height 0.2s ease';
-      scrollContainer.addEventListener('scroll', function () {
-        if (scrollContainer.scrollTop > 40) {
+      stage.style.transition = 'height 0.2s ease, max-height 0.2s ease';
+      var onScroll = function () {
+        var scrolled = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
+        if (scrolled > 35) {
+          if (!stage.dataset.wcOrigHeight) {
+            stage.dataset.wcOrigHeight = stage.style.height || '';
+          }
+          stage.style.height = '165px';
           stage.style.maxHeight = '165px';
         } else {
+          stage.style.height = stage.dataset.wcOrigHeight || '';
           stage.style.maxHeight = '';
         }
-      }, { passive: true });
+      };
+      scroller.addEventListener('scroll', onScroll, { passive: true });
     }
   }
 
@@ -994,7 +1020,7 @@
     setInterval(function () {
       mountFallbackSettingsCard();
       pinCoachAvatarStage();
-    }, 600);
+    }, 500);
     if (typeof MutationObserver !== 'undefined' && document.body) {
       var observer = new MutationObserver(function () {
         mountFallbackSettingsCard();
