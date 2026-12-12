@@ -91,9 +91,6 @@
     lastProvider: { provider: 'Google Gemini', model: TEXT_MODELS[0], fallbackUsed: false }
   };
 
-  /* ==========================================================================
-   * 1. Key Storage & One-Tap URL Setup (?key=...&groqKey=...&orKey=...)
-   * ========================================================================== */
   function cleanKey(raw) {
     return String(raw || '').trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
   }
@@ -164,9 +161,6 @@
     } catch (e) {}
   })();
 
-  /* ==========================================================================
-   * 2. Routines & Wellness Snapshot
-   * ========================================================================== */
   function getCustomRoutines() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_ROUTINES);
@@ -228,9 +222,6 @@
     return parts.join(' ');
   }
 
-  /* ==========================================================================
-   * 3. Neural Voice Playback (Delegates to voice.js with Aoede / Leda + Cache)
-   * ========================================================================== */
   function speak(text, onDone) {
     if (!text) return;
     state.isSpeaking = true;
@@ -258,9 +249,6 @@
     }
   }
 
-  /* ==========================================================================
-   * 4. Wake Lock & Session Timer Controls
-   * ========================================================================== */
   async function requestWakeLock() {
     if (!('wakeLock' in navigator)) return;
     try {
@@ -424,12 +412,9 @@
     } catch (e) {}
   }
 
-  /* ==========================================================================
-   * 5. Dual-Provider Chat Engine (Gemini Primary -> Free Groq -> Free OpenRouter)
-   * ========================================================================== */
-  function isRateLimitError(status, message = '') {
+  function isRateLimitError(status, message) {
     if (status === 429 || status === 503) return true;
-    const lower = String(message).toLowerCase();
+    const lower = String(message || '').toLowerCase();
     return (
       lower.includes('429') ||
       lower.includes('rate limit') ||
@@ -439,14 +424,13 @@
     );
   }
 
-  async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, promptText, extraHeaders = {} }) {
+  async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, promptText, extraHeaders }) {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {
+      headers: Object.assign({
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        ...extraHeaders
-      },
+        Authorization: `Bearer ${apiKey}`
+      }, extraHeaders || {}),
       body: JSON.stringify({
         model,
         messages: [
@@ -486,24 +470,21 @@
       snapshot ? `Current wellness context: ${snapshot}` : ''
     ].filter(Boolean).join(' ');
 
+    const fullUserPrompt = systemPrompt + '
+
+Leanne said: "' + promptText + '"';
     const geminiInCooldown = Date.now() < state.geminiCooldownUntil;
 
-    // Tier 1: Primary Google AI Studio (Gemini)
     if (gemini && !geminiInCooldown) {
       for (const model of TEXT_MODELS) {
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemini)}`;
-          const body = {
-            contents: [{
-              parts: [{
-                text: `${systemPrompt}\n\nLeanne said: "${promptText}"`
-              }]
-            }]
-          };
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: fullUserPrompt }] }]
+            })
           });
           if (!res.ok) {
             const errJson = await res.json().catch(() => ({}));
@@ -526,7 +507,6 @@
       }
     }
 
-    // Tier 2: Free Groq Fallback
     if (groq) {
       for (const model of GROQ_MODELS) {
         try {
@@ -545,7 +525,6 @@
       }
     }
 
-    // Tier 3: Free OpenRouter Fallback
     if (openrouter) {
       for (const model of OPENROUTER_MODELS) {
         try {
@@ -568,7 +547,6 @@
       }
     }
 
-    // Tier 4: Retry Gemini once if cooldown skipped it and no fallback keys were set
     if (gemini && geminiInCooldown) {
       try {
         const model = TEXT_MODELS[0];
@@ -577,7 +555,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\nLeanne said: "${promptText}"` }] }]
+            contents: [{ parts: [{ text: fullUserPrompt }] }]
           })
         });
         if (res.ok) {
@@ -597,9 +575,6 @@
     return null;
   }
 
-  /* ==========================================================================
-   * 6. Voice & Text Transcript Command Handler
-   * ========================================================================== */
   async function handleVoiceTranscript(rawTranscript) {
     const clean = (rawTranscript || '').trim();
     if (!clean) return;
@@ -692,9 +667,6 @@
     speak(text);
   }
 
-  /* ==========================================================================
-   * 7. Speech Recognition & Wake-Word Listener
-   * ========================================================================== */
   function initSpeechRecognition() {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) return null;
@@ -783,32 +755,39 @@
     }, 900);
   }
 
-  /* ==========================================================================
-   * 8. Settings UI Card for Free Groq / OpenRouter Chat Fallback Keys
-   * ========================================================================== */
+  function findVoiceSettingsCard() {
+    const badge = document.getElementById('fv-mode-badge');
+    if (badge && badge.parentElement && badge.parentElement.parentElement) {
+      return badge.parentElement.parentElement;
+    }
+    const audBtn = document.getElementById('fv-audition-btn');
+    if (audBtn && audBtn.parentElement && audBtn.parentElement.parentElement) {
+      return audBtn.parentElement.parentElement;
+    }
+    return null;
+  }
+
   function mountFallbackSettingsCard() {
-    if (document.getElementById('wc-fallback-settings-card')) return;
-    const buttons = Array.from(document.querySelectorAll('button'));
-    const saveKeyBtn = buttons.find((b) => /save/i.test(b.textContent || '') && b.closest('#coach-drawer, .coach-drawer, [class*="coach"]'))
-      || buttons.find((b) => /save api key/i.test(b.textContent || ''));
-    const anchor = saveKeyBtn ? saveKeyBtn.parentElement : null;
-    if (!anchor) return;
+    if (document.getElementById('wc-fallback-settings-card')) return true;
+
+    const voiceCard = findVoiceSettingsCard();
+    if (!voiceCard || !voiceCard.parentElement) return false;
 
     const keys = getKeys();
     const activeVoice = (localStorage.getItem(STORAGE_KEYS.VOICE_NAME) || 'Aoede').trim();
 
     const card = document.createElement('div');
     card.id = 'wc-fallback-settings-card';
-    card.style.cssText = 'background:#26303D; color:#FFFFFF; border-radius:14px; padding:14px; margin-top:12px;';
+    card.style.cssText = 'background:#26303D; color:#FFFFFF; border-radius:14px; padding:12px; margin-top:10px;';
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-        <strong style="font-size:0.92rem;">Free Chat Fallback (Groq / OpenRouter)</strong>
-        <span id="wc-fb-badge" style="background:${keys.groq || keys.openrouter ? '#78BE20' : '#4E5A47'}; color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:3px 9px; border-radius:999px;">
+        <strong style="font-size:0.9rem;">Free Chat Fallback (Groq / OpenRouter)</strong>
+        <span id="wc-fb-badge" style="background:${keys.groq || keys.openrouter ? '#78BE20' : '#4E5A47'}; color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:4px 9px; border-radius:999px; white-space:nowrap;">
           ${keys.groq || keys.openrouter ? 'Fallback Armed' : 'Optional Backup'}
         </span>
       </div>
       <p style="font-size:0.78rem; color:#CBD5E1; margin:0 0 10px 0; line-height:1.4;">
-        Google AI Studio powers your neural voice (<strong>${activeVoice}</strong>, cached locally) and primary Q&amp;A. Add a free Groq or OpenRouter key so coaching answers continue smoothly if Gemini hits a rate limit.
+        Google AI Studio handles your neural voice (<strong>${activeVoice}</strong>, cached locally) and primary Q&amp;A. Add a free Groq or OpenRouter key so coaching answers keep flowing if Gemini ever hits a rate limit.
       </p>
 
       <label style="display:block; font-size:0.76rem; color:#E2E8F0; margin-bottom:4px;">Free Groq API Key (gsk_...)</label>
@@ -824,58 +803,55 @@
       <div id="wc-fb-status" style="display:none; margin-top:8px; font-size:0.78rem; padding:8px 10px; border-radius:8px; line-height:1.35;"></div>
     `;
 
-    anchor.insertAdjacentElement('afterend', card);
+    voiceCard.insertAdjacentElement('afterend', card);
 
     const statusEl = card.querySelector('#wc-fb-status');
     const badgeEl = card.querySelector('#wc-fb-badge');
 
-    const saveBtn = card.querySelector('#wc-save-fb-btn');
-    if (saveBtn) {
-      saveBtn.addEventListener('click', () => {
-        const groqInput = card.querySelector('#wc-groq-key-input');
-        const orInput = card.querySelector('#wc-or-key-input');
-        const groqVal = groqInput ? groqInput.value : '';
-        const orVal = orInput ? orInput.value : '';
-        saveKeys({ groq: groqVal, openrouter: orVal });
-        const armed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
-        if (badgeEl) {
-          badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
-          badgeEl.style.background = armed ? '#78BE20' : '#4E5A47';
-        }
-        if (statusEl) {
-          statusEl.style.display = 'block';
-          statusEl.style.background = 'rgba(120,190,32,0.22)';
-          statusEl.style.border = '1px solid #78BE20';
-          statusEl.textContent = armed
-            ? 'Saved! Coaching Q&A will automatically fail over if Gemini hits a rate limit.'
-            : 'Cleared fallback keys. Using Google Gemini only.';
-        }
-      });
-    }
+    card.querySelector('#wc-save-fb-btn').addEventListener('click', () => {
+      const groqVal = card.querySelector('#wc-groq-key-input').value || '';
+      const orVal = card.querySelector('#wc-or-key-input').value || '';
+      saveKeys({ groq: groqVal, openrouter: orVal });
+      const armed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
+      badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
+      badgeEl.style.background = armed ? '#78BE20' : '#4E5A47';
+      statusEl.style.display = 'block';
+      statusEl.style.background = 'rgba(120,190,32,0.22)';
+      statusEl.style.border = '1px solid #78BE20';
+      statusEl.textContent = armed
+        ? 'Saved! Coaching Q&A will automatically fail over to Groq/OpenRouter if Gemini hits a rate limit.'
+        : 'Cleared fallback keys. Using Google Gemini only.';
+    });
 
-    const testBtn = card.querySelector('#wc-test-fb-btn');
-    if (testBtn) {
-      testBtn.addEventListener('click', async () => {
-        if (statusEl) {
-          statusEl.style.display = 'block';
-          statusEl.style.background = 'rgba(243,112,33,0.22)';
-          statusEl.style.border = '1px solid #F37021';
-          statusEl.textContent = 'Testing coach Q&A...';
-        }
-        const reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
-        if (statusEl) {
-          if (reply) {
-            statusEl.style.background = 'rgba(120,190,32,0.22)';
-            statusEl.style.border = '1px solid #78BE20';
-            statusEl.textContent = `Connected via ${state.lastProvider.provider} (${state.lastProvider.model}): "${reply}"`;
-            speak(reply);
-          } else {
-            statusEl.style.background = 'rgba(220,38,38,0.22)';
-            statusEl.style.border = '1px solid #F87171';
-            statusEl.textContent = 'No response received. Check your Gemini, Groq, or OpenRouter API key above.';
-          }
-        }
+    card.querySelector('#wc-test-fb-btn').addEventListener('click', async () => {
+      statusEl.style.display = 'block';
+      statusEl.style.background = 'rgba(243,112,33,0.22)';
+      statusEl.style.border = '1px solid #F37021';
+      statusEl.textContent = 'Testing coach Q&A...';
+      const reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
+      if (reply) {
+        statusEl.style.background = 'rgba(120,190,32,0.22)';
+        statusEl.style.border = '1px solid #78BE20';
+        statusEl.textContent = `Connected via ${state.lastProvider.provider} (${state.lastProvider.model}): "${reply}"`;
+        speak(reply);
+      } else {
+        statusEl.style.background = 'rgba(220,38,38,0.22)';
+        statusEl.style.border = '1px solid #F87171';
+        statusEl.textContent = 'No response received. Check your Gemini, Groq, or OpenRouter API key above.';
+      }
+    });
+
+    return true;
+  }
+
+  function watchForVoicePanel() {
+    mountFallbackSettingsCard();
+    setInterval(mountFallbackSettingsCard, 800);
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      const observer = new MutationObserver(() => {
+        mountFallbackSettingsCard();
       });
+      observer.observe(document.body, { childList: true, subtree: true });
     }
   }
 
@@ -901,7 +877,7 @@
     if (window.CoachUI && typeof window.CoachUI.init === 'function') {
       window.CoachUI.init(window.WellnessCoach);
     }
-    mountFallbackSettingsCard();
+    watchForVoicePanel();
     checkChristmasMorningGreeting();
   }
 
