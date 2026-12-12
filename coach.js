@@ -5,13 +5,17 @@
     CUSTOM_ROUTINES: 'wellness_coach_custom_routines_v1',
     SESSIONS: 'wellness_coach_sessions_v1',
     XMAS_SHOWN: 'wellness_coach_xmas_2026_shown',
-    GEMINI_KEY: 'gemini_api_key'
+    GEMINI_KEY: 'gemini_api_key',
+    MAIN_DATA: 'leanne_wellness_data_v1',
+    CHECKINS: 'wellness_checkins_v1'
   };
 
-  // Animation states map directly to Coach3D.setAnimationState():
-  // shoulder / twist / wallpush / sidebend / catcow / hiprelease / ragdoll -> Arm Stretching.fbx
-  // march / calfraise -> Squat.fbx
-  // talking -> Talking.fbx | listening -> Head Nod Yes.fbx | celebrate -> Clapping.fbx
+  const TEXT_MODELS = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-3.8-flash'
+  ];
+
   const DEFAULT_ROUTINES = [
     {
       id: 'morning-wake',
@@ -22,6 +26,17 @@
         { name: 'Seated Spinal Twist', duration: 45, anim: 'twist', cue: 'Sit tall, inhale to lengthen, and gently rotate side to side.' },
         { name: 'Side Bend Reach', duration: 45, anim: 'sidebend', cue: 'Reach one arm up and lean gently side to side without rushing.' },
         { name: 'Deep Belly Breathing', duration: 40, anim: 'breathe', cue: 'Inhale through your nose for four counts, exhale slowly for six.' }
+      ]
+    },
+    {
+      id: 'neck-desk-relief',
+      title: 'Neck & Upper Back Relief',
+      category: 'Tension Relief',
+      steps: [
+        { name: 'Gentle Neck Side Tilts', duration: 40, anim: 'neck', cue: 'Drop your right ear toward your right shoulder, breathe, then switch sides.' },
+        { name: 'Slow Shoulder Rolls', duration: 40, anim: 'shoulder', cue: 'Roll both shoulders up, back, and down in smooth, unhurried circles.' },
+        { name: 'Chest & Arm Opener', duration: 45, anim: 'wallpush', cue: 'Open your arms wide and lift your chest gently as you inhale.' },
+        { name: 'Seated Cat-Cow Flow', duration: 45, anim: 'catcow', cue: 'Hands on knees: arch chest forward on inhale, round upper back on exhale.' }
       ]
     },
     {
@@ -81,36 +96,62 @@
     return [...DEFAULT_ROUTINES, ...getCustomRoutines()];
   }
 
-  function set3DAnim(animState) {
-    if (window.Coach3D && typeof window.Coach3D.setAnimationState === 'function') {
-      window.Coach3D.setAnimationState(animState);
-    }
+  function buildWellnessSnapshot() {
+    const parts = [];
+    try {
+      const rawMain = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
+      if (rawMain) {
+        const data = JSON.parse(rawMain);
+        const today = new Date().toISOString().slice(0, 10);
+        const logs = Array.isArray(data.logs) ? data.logs : [];
+        const todayLog = logs.find((l) => String(l.date || '').startsWith(today)) || logs[0];
+        if (todayLog) {
+          const bits = [];
+          if (todayLog.energy) bits.push(`energy ${todayLog.energy}/5`);
+          if (todayLog.mood) bits.push(`mood: ${todayLog.mood}`);
+          if (todayLog.sleep) bits.push(`sleep: ${todayLog.sleep}`);
+          if (todayLog.pain) bits.push(`pain/soreness: ${todayLog.pain}/5`);
+          if (todayLog.water) bits.push(`water: ${todayLog.water}`);
+          if (todayLog.notes) bits.push(`note: "${todayLog.notes}"`);
+          if (bits.length) parts.push(`Latest check-in (${todayLog.date || 'recent'}): ${bits.join(', ')}.`);
+        }
+      }
+    } catch (e) {}
+
+    try {
+      const voiceCheckins = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
+      if (voiceCheckins.length) {
+        const recent = voiceCheckins.slice(0, 3).map((c) => c.note || JSON.stringify(c)).join('; ');
+        parts.push(`Recent voice logs: ${recent}.`);
+      }
+    } catch (e) {}
+
+    try {
+      const sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
+      if (sessions.length) {
+        const last = sessions[0];
+        parts.push(`Total completed routines: ${sessions.length} (most recent: "${last.title}" for ${last.minutes} min).`);
+      }
+    } catch (e) {}
+
+    return parts.join(' ');
   }
 
   function speak(text, onDone) {
     if (!text) return;
     state.isSpeaking = true;
 
-    // Switch 3D character to Talking animation when not mid-exercise
-    if (!state.activeRoutine) {
-      set3DAnim('talking');
-    }
-
     const finish = () => {
       state.isSpeaking = false;
-      if (!state.activeRoutine) {
-        set3DAnim(state.isListening ? 'listening' : 'idle');
-      }
       if (typeof onDone === 'function') onDone();
     };
 
-    // Use FamilyVoice from voice.js (supports Gemini Aoede female voice + natural female local voices + lip-sync)
     if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
-      window.FamilyVoice.speak(text, { geminiVoice: 'Aoede' }).then(finish).catch(finish);
+      window.FamilyVoice.speak(text, { onEnd: finish });
     } else if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const voices = window.speechSynthesis.getVoices() || [];
-      const femaleVoice = voices.find(v => /Aria|Jenny|Samantha|Ava|Zira|Google UK English Female|Google US English/i.test(v.name)) || voices[0];
+      const femaleVoice = voices.find((v) => /Aria|Jenny|Samantha|Ava|Zira|Google UK English Female|Google US English/i.test(v.name)) || voices[0];
       const utter = new SpeechSynthesisUtterance(text);
       if (femaleVoice) utter.voice = femaleVoice;
       utter.rate = 0.96;
@@ -167,7 +208,7 @@
   }
 
   function startRoutine(routineId) {
-    const routine = getAllRoutines().find(r => r.id === routineId);
+    const routine = getAllRoutines().find((r) => r.id === routineId);
     if (!routine || !routine.steps.length) return;
     stopTimer();
     if (window.FamilyVoice && typeof window.FamilyVoice.playChime === 'function') {
@@ -187,7 +228,6 @@
     }
     state.stepIndex = index;
     state.secondsLeft = Number(step.duration) || 40;
-    set3DAnim(step.anim || 'shoulder');
     speak(`${step.name}. ${step.cue || ''}`);
     if (autoStart) {
       resumeTimer();
@@ -220,7 +260,6 @@
   function pauseTimer() {
     stopTimer();
     releaseWakeLock();
-    set3DAnim('idle');
     syncUI();
   }
 
@@ -257,12 +296,9 @@
     if (window.FamilyVoice && typeof window.FamilyVoice.playChime === 'function') {
       window.FamilyVoice.playChime('done');
     }
-    set3DAnim('celebrate');
     if (finished) {
       logWorkoutSession(finished);
-      speak(`Wonderful job completing ${finished.title}. Take a sip of water and enjoy the rest of your day.`, () => {
-        set3DAnim('idle');
-      });
+      speak(`Wonderful job completing ${finished.title}. Take a sip of water and enjoy the rest of your day.`);
     }
     syncUI();
   }
@@ -284,33 +320,47 @@
 
   function logQuickCheckIn(entry) {
     try {
-      const key = 'wellness_checkins_v1';
-      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
       list.unshift({ ...entry, timestamp: new Date().toISOString(), source: 'voice-coach' });
-      localStorage.setItem(key, JSON.stringify(list.slice(0, 200)));
+      localStorage.setItem(STORAGE_KEYS.CHECKINS, JSON.stringify(list.slice(0, 200)));
       window.dispatchEvent(new CustomEvent('wellness:data-updated', { detail: { type: 'checkin', entry } }));
     } catch (e) {}
   }
 
   async function askGeminiCoach(promptText) {
-    const apiKey = localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || '';
-    if (!apiKey) return null;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const body = {
-      contents: [{
-        parts: [{
-          text: `You are a warm, encouraging female personal wellness and gentle movement coach. Keep answers concise (2 to 3 short sentences, easy to read aloud). User said: "${promptText}"`
-        }]
-      }]
-    };
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+    const apiKey = (localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || '').trim();
+    if (!apiKey || !navigator.onLine) return null;
+
+    const snapshot = buildWellnessSnapshot();
+    const systemPrompt = [
+      'You are Leanne\'s warm, encouraging female personal wellness and gentle movement coach.',
+      'Keep replies concise (2 to 3 short, natural sentences that sound great read aloud).',
+      'Never give medical diagnoses; suggest gentle, practical everyday wellness steps.',
+      snapshot ? `Current wellness context: ${snapshot}` : ''
+    ].filter(Boolean).join(' ');
+
+    for (const model of TEXT_MODELS) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const body = {
+          contents: [{
+            parts: [{
+              text: `${systemPrompt}\n\nLeanne said: "${promptText}"`
+            }]
+          }]
+        };
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (reply) return reply.replace(/\*+/g, '');
+      } catch (e) {}
+    }
+    return null;
   }
 
   async function handleVoiceTranscript(rawTranscript) {
@@ -326,11 +376,15 @@
       startRoutine('morning-wake');
       return;
     }
-    if (lower.includes('start chair') || lower.includes('balance')) {
+    if (lower.includes('neck') || lower.includes('upper back') || lower.includes('desk')) {
+      startRoutine('neck-desk-relief');
+      return;
+    }
+    if (lower.includes('start chair') || lower.includes('balance') || lower.includes('strength')) {
       startRoutine('chair-strength');
       return;
     }
-    if (lower.includes('evening') || lower.includes('wind down')) {
+    if (lower.includes('evening') || lower.includes('wind down') || lower.includes('tension')) {
       startRoutine('evening-winddown');
       return;
     }
@@ -348,8 +402,12 @@
       nextStep();
       return;
     }
+    if (lower.includes('stop routine') || lower.includes('finish routine') || lower === 'done') {
+      completeRoutine();
+      return;
+    }
 
-    if (lower.startsWith('log ') || lower.includes('drank ') || lower.includes('took my')) {
+    if (lower.startsWith('log ') || lower.includes('drank ') || lower.includes('took my') || lower.includes('feeling ')) {
       if (window.NutritionCoach && typeof window.NutritionCoach.handleVoiceLog === 'function') {
         const result = window.NutritionCoach.handleVoiceLog(clean);
         if (result && result.reply) {
@@ -370,19 +428,22 @@
       }
     }
 
-    try {
-      const aiReply = await askGeminiCoach(clean);
-      if (aiReply) {
-        replyToUser(aiReply);
-        return;
-      }
-    } catch (e) {}
+    const aiReply = await askGeminiCoach(clean);
+    if (aiReply) {
+      replyToUser(aiReply);
+      return;
+    }
 
     let fallback = "I'm right here with you. Take a slow breath, stay hydrated, and let me know if you'd like to start a gentle stretch or log how you're feeling.";
     if (lower.includes('tired') || lower.includes('fatigue') || lower.includes('sore')) {
       fallback = "Listen to your body today. A glass of water and our three-minute Evening Tension Release can help gently restore your energy without overdoing it.";
     } else if (lower.includes('water') || lower.includes('hydrate')) {
       fallback = "Sipping water steadily throughout the day supports your joints, focus, and energy. Just say 'log water' whenever you finish a glass.";
+    } else if (lower.includes('how am i') || lower.includes('progress') || lower.includes('summary')) {
+      const snap = buildWellnessSnapshot();
+      if (snap) {
+        fallback = `Here is where things stand: ${snap} Keep taking it one gentle step at a time!`;
+      }
     }
     replyToUser(fallback);
   }
@@ -404,7 +465,6 @@
 
     rec.onstart = () => {
       state.isListening = true;
-      if (!state.activeRoutine) set3DAnim('listening');
       syncUI();
     };
 
@@ -431,13 +491,11 @@
 
     rec.onerror = () => {
       state.isListening = false;
-      if (!state.activeRoutine && !state.isSpeaking) set3DAnim('idle');
       syncUI();
     };
 
     rec.onend = () => {
       state.isListening = false;
-      if (!state.activeRoutine && !state.isSpeaking) set3DAnim('idle');
       syncUI();
       if (state.wakeWordEnabled && !state.isSpeaking) {
         setTimeout(() => {
@@ -481,7 +539,6 @@
       if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
         window.CoachUI.openDrawer();
       }
-      set3DAnim('celebrate');
       replyToUser("Merry Christmas, Babydoll! Wishing you a peaceful, joyful morning—whenever you're ready, we've got One More Chance to make today feel wonderful.");
     }, 900);
   }
