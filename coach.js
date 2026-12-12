@@ -17,16 +17,19 @@
   var TEXT_MODELS = [
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
-    'gemini-3.8-flash'
+    'gemini-2.0-flash'
   ];
 
   var GROQ_MODELS = [
-    'openai/gpt-oss-120b',
-    'qwen/qwen3.8-27b'
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+    'openai/gpt-oss-120b'
   ];
 
   var OPENROUTER_MODELS = [
-    'openrouter/free'
+    'openrouter/free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'google/gemma-3-27b-it:free'
   ];
 
   var DEFAULT_ROUTINES = [
@@ -88,7 +91,8 @@
     wakeWordEnabled: false,
     isSpeaking: false,
     geminiCooldownUntil: 0,
-    lastProvider: { provider: 'Google Gemini', model: TEXT_MODELS[0], fallbackUsed: false }
+    lastProvider: { provider: 'Google Gemini', model: TEXT_MODELS[0], fallbackUsed: false },
+    lastErrorSummary: ''
   };
 
   function cleanKey(raw) {
@@ -461,10 +465,19 @@
   }
 
   async function askGeminiCoach(promptText) {
-    if (!navigator.onLine) return null;
+    state.lastErrorSummary = '';
+    if (!navigator.onLine) {
+      state.lastErrorSummary = 'Browser appears offline.';
+      return null;
+    }
 
     var keys = getKeys();
-    if (!keys.gemini && !keys.groq && !keys.openrouter) return null;
+    var errors = [];
+
+    if (!keys.gemini && !keys.groq && !keys.openrouter) {
+      state.lastErrorSummary = 'No API keys found in storage.';
+      return null;
+    }
 
     var snapshot = buildWellnessSnapshot();
     var systemParts = [
@@ -493,6 +506,7 @@
           if (!gRes.ok) {
             var gErr = await gRes.json().catch(function () { return {}; });
             var gMsg = (gErr && gErr.error && gErr.error.message) || ('HTTP ' + gRes.status);
+            errors.push('Gemini (' + gModel + '): ' + gMsg);
             if (isRateLimitError(gRes.status, gMsg)) {
               state.geminiCooldownUntil = Date.now() + 60000;
               break;
@@ -507,7 +521,9 @@
             state.lastProvider = { provider: 'Google Gemini', model: gModel, fallbackUsed: false };
             return gReply.replace(/\*+/g, '');
           }
-        } catch (e) {}
+        } catch (e) {
+          errors.push('Gemini (' + gModel + '): ' + (e && e.message ? e.message : 'Network error'));
+        }
       }
     }
 
@@ -526,7 +542,9 @@
             state.lastProvider = { provider: 'Groq Free Fallback', model: groqModel, fallbackUsed: true };
             return groqReply;
           }
-        } catch (e) {}
+        } catch (e) {
+          errors.push('Groq (' + groqModel + '): ' + (e && e.message ? e.message : 'Error'));
+        }
       }
     }
 
@@ -549,7 +567,9 @@
             state.lastProvider = { provider: 'OpenRouter Free Fallback', model: orModel, fallbackUsed: true };
             return orReply;
           }
-        } catch (e) {}
+        } catch (e) {
+          errors.push('OpenRouter (' + orModel + '): ' + (e && e.message ? e.message : 'Error'));
+        }
       }
     }
 
@@ -578,6 +598,7 @@
       } catch (e) {}
     }
 
+    state.lastErrorSummary = errors.slice(0, 3).join(' | ');
     return null;
   }
 
@@ -761,6 +782,50 @@
     }, 900);
   }
 
+  function pinCoachAvatarStage() {
+    var stage = document.getElementById('coach-stage-box')
+      || document.getElementById('coach-3d-stage')
+      || document.querySelector('[data-coach-stage]')
+      || document.querySelector('.coach-stage');
+
+    if (!stage) {
+      var canvases = document.querySelectorAll('canvas');
+      for (var i = 0; i < canvases.length; i++) {
+        var c = canvases[i];
+        if (c.offsetWidth >= 140 && c.offsetHeight >= 140) {
+          stage = c.parentElement || c;
+          break;
+        }
+      }
+    }
+
+    if (!stage || stage.dataset.wcPinned === '1') return;
+    stage.dataset.wcPinned = '1';
+
+    stage.style.position = 'sticky';
+    stage.style.top = '0px';
+    stage.style.zIndex = '25';
+    stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.14)';
+
+    if (!document.getElementById('wc-sticky-stage-style')) {
+      var styleEl = document.createElement('style');
+      styleEl.id = 'wc-sticky-stage-style';
+      styleEl.textContent =
+        '#coach-stage-box, #coach-3d-stage, [data-coach-stage], .coach-stage {' +
+        '  position: sticky !important;' +
+        '  top: 0px !important;' +
+        '  z-index: 25 !important;' +
+        '  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14) !important;' +
+        '}' +
+        '@media (max-height: 760px) {' +
+        '  #coach-stage-box, #coach-3d-stage, [data-coach-stage], .coach-stage {' +
+        '    max-height: 215px !important;' +
+        '  }' +
+        '}';
+      document.head.appendChild(styleEl);
+    }
+  }
+
   function findVoiceSettingsCard() {
     var badge = document.getElementById('fv-mode-badge');
     if (badge && badge.parentElement && badge.parentElement.parentElement) {
@@ -856,7 +921,7 @@
 
     var statusEl = document.createElement('div');
     statusEl.id = 'wc-fb-status';
-    statusEl.style.cssText = 'display:none; margin-top:8px; font-size:0.78rem; padding:8px 10px; border-radius:8px; line-height:1.35;';
+    statusEl.style.cssText = 'display:none; margin-top:8px; font-size:0.78rem; padding:8px 10px; border-radius:8px; line-height:1.35; word-break:break-word;';
     card.appendChild(statusEl);
 
     voiceCard.insertAdjacentElement('afterend', card);
@@ -877,6 +942,10 @@
     });
 
     testBtn.addEventListener('click', async function () {
+      var groqVal = groqInput.value || '';
+      var orVal = orInput.value || '';
+      saveKeys({ groq: groqVal, openrouter: orVal });
+
       statusEl.style.display = 'block';
       statusEl.style.background = 'rgba(243,112,33,0.22)';
       statusEl.style.border = '1px solid #F37021';
@@ -890,7 +959,7 @@
       } else {
         statusEl.style.background = 'rgba(220,38,38,0.22)';
         statusEl.style.border = '1px solid #F87171';
-        statusEl.textContent = 'No response received. Check your Gemini, Groq, or OpenRouter API key above.';
+        statusEl.textContent = 'No response: ' + (state.lastErrorSummary || 'Check your Gemini, Groq, or OpenRouter API key above.');
       }
     });
 
@@ -899,10 +968,15 @@
 
   function watchForVoicePanel() {
     mountFallbackSettingsCard();
-    setInterval(mountFallbackSettingsCard, 800);
+    pinCoachAvatarStage();
+    setInterval(function () {
+      mountFallbackSettingsCard();
+      pinCoachAvatarStage();
+    }, 800);
     if (typeof MutationObserver !== 'undefined' && document.body) {
       var observer = new MutationObserver(function () {
         mountFallbackSettingsCard();
+        pinCoachAvatarStage();
       });
       observer.observe(document.body, { childList: true, subtree: true });
     }
