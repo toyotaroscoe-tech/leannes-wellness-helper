@@ -54,20 +54,13 @@
       return {
         ok: false,
         key: k,
-        reason: `Only ${k.length} characters pasted ("${k}"). In Google AI Studio, tap the "...o-vw" key name first to open the full 39-character AIza... key, then copy it.`
-      };
-    }
-    if (!k.startsWith('AIza')) {
-      return {
-        ok: false,
-        key: k,
-        reason: `Key starts with "${k.slice(0, 6)}..." instead of "AIza". Make sure you copied the Gemini API key.`
+        reason: `Only ${k.length} characters pasted ("${k}"). Tap the key name in Google AI Studio to reveal the full key before copying.`
       };
     }
     return {
       ok: true,
       key: k,
-      reason: `Valid ${k.length}-character Gemini key (${k.slice(0, 6)}...${k.slice(-4)}).`
+      reason: `Saved ${k.length}-character key (${k.slice(0, 6)}...${k.slice(-4)}). Tap Audition Voice to test.`
     };
   }
 
