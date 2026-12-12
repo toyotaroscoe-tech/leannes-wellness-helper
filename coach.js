@@ -783,6 +783,70 @@
     }, 900);
   }
 
+  function ensureFloatingCoachBadge() {
+    if (document.getElementById('wc-floating-coach-pip')) return;
+
+    var pip = document.createElement('div');
+    pip.id = 'wc-floating-coach-pip';
+    pip.title = 'Tap to open Wellness Coach';
+    pip.style.cssText = 'position:fixed; bottom:78px; right:18px; z-index:99999; display:flex; align-items:center; gap:10px; background:#26303D; color:#FFFFFF; border:2px solid #78BE20; border-radius:999px; padding:5px 14px 5px 5px; box-shadow:0 10px 26px rgba(15,23,42,0.34); cursor:pointer; transition:transform 0.18s ease, box-shadow 0.18s ease;';
+
+    var avatarWrap = document.createElement('div');
+    avatarWrap.style.cssText = 'position:relative; width:52px; height:52px; border-radius:50%; overflow:hidden; border:2px solid #78BE20; background:#F8FAFC; flex-shrink:0;';
+
+    var img = document.createElement('img');
+    img.src = 'coach-avatar.png';
+    img.alt = 'Wellness Coach';
+    img.style.cssText = 'width:100%; height:100%; object-fit:cover; object-position:top center; display:block;';
+    avatarWrap.appendChild(img);
+
+    var dot = document.createElement('span');
+    dot.id = 'wc-pip-dot';
+    dot.style.cssText = 'position:absolute; bottom:1px; right:1px; width:12px; height:12px; border-radius:50%; background:#78BE20; border:2px solid #26303D;';
+    avatarWrap.appendChild(dot);
+
+    var textCol = document.createElement('div');
+    textCol.style.cssText = 'display:flex; flex-direction:column; line-height:1.2;';
+
+    var title = document.createElement('span');
+    title.style.cssText = 'font-weight:800; font-size:0.84rem; color:#FFFFFF;';
+    title.textContent = 'Coach Ready';
+
+    var sub = document.createElement('span');
+    sub.id = 'wc-pip-sub';
+    sub.style.cssText = 'font-size:0.72rem; color:#A3E635; font-weight:700;';
+    var keys = getKeys();
+    sub.textContent = (keys.gemini || keys.openrouter || keys.groq) ? 'AI + Fallback Armed' : 'Tap to Chat';
+
+    textCol.appendChild(title);
+    textCol.appendChild(sub);
+
+    pip.appendChild(avatarWrap);
+    pip.appendChild(textCol);
+
+    pip.addEventListener('mouseenter', function () {
+      pip.style.transform = 'translateY(-2px)';
+    });
+    pip.addEventListener('mouseleave', function () {
+      pip.style.transform = 'translateY(0)';
+    });
+    pip.addEventListener('click', function () {
+      if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
+        window.CoachUI.openDrawer();
+      } else {
+        var allBtns = document.querySelectorAll('button');
+        for (var i = 0; i < allBtns.length; i++) {
+          if (/coach/i.test(allBtns[i].textContent || '') && !allBtns[i].closest('#wc-floating-coach-pip')) {
+            allBtns[i].click();
+            break;
+          }
+        }
+      }
+    });
+
+    document.body.appendChild(pip);
+  }
+
   function findCoachStage() {
     var byId = document.getElementById('coach-stage-box')
       || document.getElementById('coach-3d-stage')
@@ -811,7 +875,6 @@
     var stage = findCoachStage();
     if (!stage) return;
 
-    // Find the scrollable drawer body
     var scrollContainer = null;
     var parent = stage.parentElement;
     while (parent && parent !== document.body && parent !== document.documentElement) {
@@ -826,8 +889,6 @@
 
     if (!scrollContainer) return;
 
-    // Instead of fighting inner scroll containers, dock the 3D stage directly below the orange header bar
-    // inside the drawer's flex column so the content below scrolls independently underneath her!
     var drawerCard = scrollContainer.parentElement;
     if (drawerCard && !stage.dataset.wcDocked) {
       stage.dataset.wcDocked = '1';
@@ -1007,14 +1068,17 @@
   }
 
   function watchForVoicePanel() {
+    ensureFloatingCoachBadge();
     mountFallbackSettingsCard();
     pinCoachAvatarStage();
     setInterval(function () {
+      ensureFloatingCoachBadge();
       mountFallbackSettingsCard();
       pinCoachAvatarStage();
     }, 500);
     if (typeof MutationObserver !== 'undefined' && document.body) {
       var observer = new MutationObserver(function () {
+        ensureFloatingCoachBadge();
         mountFallbackSettingsCard();
         pinCoachAvatarStage();
       });
