@@ -131,7 +131,7 @@
       #coach-stage-wrap {
         position: relative;
         width: 100%;
-        height: clamp(265px, 41vh, 350px);
+        height: clamp(275px, 42vh, 360px);
         background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EAE6DC 100%);
         border-radius: 18px;
         border: 2px solid #E0DDD4;
@@ -210,7 +210,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        background: rgba(255, 255, 255, 0.88);
+        background: rgba(255, 255, 255, 0.92);
         padding: 5px 14px;
         border-radius: 999px;
         border: 1px solid #E0DDD4;
