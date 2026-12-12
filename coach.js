@@ -93,7 +93,10 @@
     isSpeaking: false,
     geminiCooldownUntil: 0,
     lastProvider: { provider: 'Google Gemini', model: TEXT_MODELS[0], fallbackUsed: false },
-    lastErrorSummary: ''
+    lastErrorSummary: '',
+    mouthPulseTimer: null,
+    greetedThisLoad: false,
+    pendingGreeting: false
   };
 
   function cleanKey(raw) {
@@ -228,15 +231,48 @@
     return parts.join(' ');
   }
 
+  function startBackupLipSync() {
+    stopBackupLipSync();
+    var phase = 0;
+    state.mouthPulseTimer = setInterval(function () {
+      if (!state.isSpeaking) {
+        stopBackupLipSync();
+        return;
+      }
+      phase += 0.65;
+      var level = 0.25 + 0.55 * Math.abs(Math.sin(phase)) * (0.65 + 0.35 * Math.cos(phase * 1.7));
+      if (window.FamilyVoice && typeof window.FamilyVoice.onAudioLevel === 'function') {
+        try { window.FamilyVoice.onAudioLevel(level); } catch (e) {}
+      }
+      if (window.CoachUI && typeof window.CoachUI.setMouthLevel === 'function') {
+        try { window.CoachUI.setMouthLevel(level); } catch (e) {}
+      }
+    }, 65);
+  }
+
+  function stopBackupLipSync() {
+    if (state.mouthPulseTimer) {
+      clearInterval(state.mouthPulseTimer);
+      state.mouthPulseTimer = null;
+    }
+    if (window.FamilyVoice && typeof window.FamilyVoice.onAudioLevel === 'function') {
+      try { window.FamilyVoice.onAudioLevel(0); } catch (e) {}
+    }
+    if (window.CoachUI && typeof window.CoachUI.setMouthLevel === 'function') {
+      try { window.CoachUI.setMouthLevel(0); } catch (e) {}
+    }
+  }
+
   function speak(text, onDone) {
     if (!text) return;
     state.isSpeaking = true;
-
-    // Immediately bring the 3D coach stage into view and show speaking glow whenever she talks
-    revealCoachWhileSpeaking();
+    setDockMode('expanded');
+    setCoachSpeakingGlow(true);
+    startBackupLipSync();
 
     var finish = function () {
       state.isSpeaking = false;
+      stopBackupLipSync();
       setCoachSpeakingGlow(false);
       if (typeof onDone === 'function') onDone();
     };
@@ -772,85 +808,6 @@
     syncUI();
   }
 
-  function checkChristmasMorningGreeting() {
-    var now = new Date();
-    var isDec25 = now.getMonth() === 11 && now.getDate() === 25;
-    if (!isDec25) return;
-    if (localStorage.getItem(STORAGE_KEYS.XMAS_SHOWN) === '1') return;
-
-    localStorage.setItem(STORAGE_KEYS.XMAS_SHOWN, '1');
-    setTimeout(function () {
-      if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
-        window.CoachUI.openDrawer();
-      }
-      replyToUser("Merry Christmas, Babydoll! Wishing you a peaceful, joyful morning—whenever you're ready, we've got One More Chance to make today feel wonderful.");
-    }, 900);
-  }
-
-  function ensureFloatingCoachBadge() {
-    if (document.getElementById('wc-floating-coach-pip')) return;
-
-    var pip = document.createElement('div');
-    pip.id = 'wc-floating-coach-pip';
-    pip.title = 'Tap to open Wellness Coach';
-    pip.style.cssText = 'position:fixed; bottom:78px; right:18px; z-index:99999; display:flex; align-items:center; gap:10px; background:#26303D; color:#FFFFFF; border:2px solid #78BE20; border-radius:999px; padding:5px 14px 5px 5px; box-shadow:0 10px 26px rgba(15,23,42,0.34); cursor:pointer; transition:transform 0.18s ease, box-shadow 0.18s ease;';
-
-    var avatarWrap = document.createElement('div');
-    avatarWrap.style.cssText = 'position:relative; width:52px; height:52px; border-radius:50%; overflow:hidden; border:2px solid #78BE20; background:#F8FAFC; flex-shrink:0;';
-
-    var img = document.createElement('img');
-    img.src = 'coach-avatar.png';
-    img.alt = 'Wellness Coach';
-    img.style.cssText = 'width:100%; height:100%; object-fit:cover; object-position:top center; display:block;';
-    avatarWrap.appendChild(img);
-
-    var dot = document.createElement('span');
-    dot.id = 'wc-pip-dot';
-    dot.style.cssText = 'position:absolute; bottom:1px; right:1px; width:12px; height:12px; border-radius:50%; background:#78BE20; border:2px solid #26303D;';
-    avatarWrap.appendChild(dot);
-
-    var textCol = document.createElement('div');
-    textCol.style.cssText = 'display:flex; flex-direction:column; line-height:1.2;';
-
-    var title = document.createElement('span');
-    title.style.cssText = 'font-weight:800; font-size:0.84rem; color:#FFFFFF;';
-    title.textContent = 'Coach Ready';
-
-    var sub = document.createElement('span');
-    sub.id = 'wc-pip-sub';
-    sub.style.cssText = 'font-size:0.72rem; color:#A3E635; font-weight:700;';
-    var keys = getKeys();
-    sub.textContent = (keys.gemini || keys.openrouter || keys.groq) ? 'AI + Fallback Armed' : 'Tap to Chat';
-
-    textCol.appendChild(title);
-    textCol.appendChild(sub);
-
-    pip.appendChild(avatarWrap);
-    pip.appendChild(textCol);
-
-    pip.addEventListener('mouseenter', function () {
-      pip.style.transform = 'translateY(-2px)';
-    });
-    pip.addEventListener('mouseleave', function () {
-      pip.style.transform = 'translateY(0)';
-    });
-    pip.addEventListener('click', function () {
-      if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
-        window.CoachUI.openDrawer();
-      } else {
-        var allBtns = document.querySelectorAll('button');
-        for (var i = 0; i < allBtns.length; i++) {
-          if (/coach/i.test(allBtns[i].textContent || '') && !allBtns[i].closest('#wc-floating-coach-pip')) {
-            allBtns[i].click();
-            break;
-          }
-        }
-      }
-    });
-
-    document.body.appendChild(pip);
-  }
-
   function findCoachStage() {
     var byId = document.getElementById('coach-stage-box')
       || document.getElementById('coach-3d-stage')
@@ -877,77 +834,282 @@
 
   function setCoachSpeakingGlow(isTalking) {
     var stage = findCoachStage();
-    if (!stage) return;
-    if (isTalking) {
-      stage.style.outline = '3px solid #F37021';
-      stage.style.boxShadow = '0 0 0 4px rgba(120, 190, 32, 0.45), 0 12px 26px rgba(15, 23, 42, 0.35)';
-    } else {
-      stage.style.outline = '';
-      stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.22)';
+    if (stage) {
+      if (isTalking) {
+        stage.style.outline = '3px solid #F37021';
+        stage.style.boxShadow = '0 0 0 4px rgba(120, 190, 32, 0.45), 0 12px 26px rgba(15, 23, 42, 0.35)';
+      } else {
+        stage.style.outline = '';
+        stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.22)';
+      }
+    }
+    var dock = document.getElementById('wc-smart-dock');
+    if (dock) {
+      dock.style.borderColor = isTalking ? '#F37021' : '#78BE20';
     }
   }
 
-  function revealCoachWhileSpeaking() {
-    pinCoachAvatarStage();
-    var stage = findCoachStage();
-    if (!stage) return;
-
-    setCoachSpeakingGlow(true);
-
-    // Ensure the stage is never collapsed to 0px and smoothly scroll the drawer back up so her face & lip-sync are front and center!
-    stage.style.display = '';
-    stage.style.minHeight = '195px';
-
-    var parent = stage.parentElement;
-    while (parent && parent !== document.body && parent !== document.documentElement) {
-      var cs = window.getComputedStyle(parent);
-      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight + 10) {
-        parent.scrollTo({ top: 0, behavior: 'smooth' });
-        break;
+  function isFormOrChartOpen() {
+    var headings = document.querySelectorAll('h1, h2, h3, [role="dialog"]');
+    for (var i = 0; i < headings.length; i++) {
+      var el = headings[i];
+      if (el.closest('#wc-smart-dock') || el.closest('#wc-fallback-settings-card')) continue;
+      var style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      var rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      var txt = (el.textContent || '').trim();
+      if (/^(Daily Check-In|Food & Hydration|Pattern Insights|Visit Summary|Backup & Restore|App Settings)$/i.test(txt)) {
+        return true;
       }
-      parent = parent.parentElement;
     }
+    return false;
+  }
+
+  function setDockMode(mode) {
+    var dock = document.getElementById('wc-smart-dock');
+    if (!dock) return;
+    var expandedBody = document.getElementById('wc-dock-expanded');
+    var miniBody = document.getElementById('wc-dock-mini');
+    if (!expandedBody || !miniBody) return;
+
+    if (mode === 'mini') {
+      dock.dataset.mode = 'mini';
+      expandedBody.style.display = 'none';
+      miniBody.style.display = 'flex';
+      dock.style.width = 'auto';
+      dock.style.borderRadius = '999px';
+      dock.style.padding = '5px 14px 5px 5px';
+    } else {
+      dock.dataset.mode = 'expanded';
+      miniBody.style.display = 'none';
+      expandedBody.style.display = 'flex';
+      dock.style.width = 'min(300px, calc(100vw - 32px))';
+      dock.style.borderRadius = '18px';
+      dock.style.padding = '10px';
+    }
+  }
+
+  function ensureSmartCoachDock() {
+    if (document.getElementById('wc-smart-dock')) return;
+
+    var dock = document.createElement('div');
+    dock.id = 'wc-smart-dock';
+    dock.dataset.mode = 'expanded';
+    dock.style.cssText = 'position:fixed; bottom:78px; right:16px; z-index:99999; background:#26303D; color:#FFFFFF; border:2px solid #78BE20; border-radius:18px; padding:10px; width:min(300px, calc(100vw - 32px)); box-shadow:0 14px 32px rgba(15,23,42,0.42); transition:all 0.2s ease;';
+
+    var mini = document.createElement('div');
+    mini.id = 'wc-dock-mini';
+    mini.style.cssText = 'display:none; align-items:center; gap:9px; cursor:pointer;';
+
+    var miniAvatar = document.createElement('img');
+    miniAvatar.src = 'coach-avatar.png';
+    miniAvatar.alt = 'Coach';
+    miniAvatar.style.cssText = 'width:44px; height:44px; border-radius:50%; object-fit:cover; object-position:top center; border:2px solid #78BE20; background:#F8FAFC;';
+
+    var miniLabel = document.createElement('div');
+    miniLabel.style.cssText = 'display:flex; flex-direction:column; line-height:1.2;';
+    var miniTitle = document.createElement('span');
+    miniTitle.style.cssText = 'font-weight:800; font-size:0.82rem; color:#FFFFFF;';
+    miniTitle.textContent = 'Coach Ready';
+    var miniSub = document.createElement('span');
+    miniSub.style.cssText = 'font-size:0.7rem; color:#A3E635; font-weight:700;';
+    miniSub.textContent = 'Tap to expand';
+    miniLabel.appendChild(miniTitle);
+    miniLabel.appendChild(miniSub);
+
+    mini.appendChild(miniAvatar);
+    mini.appendChild(miniLabel);
+    mini.addEventListener('click', function () {
+      dock.dataset.userPinnedMini = '';
+      setDockMode('expanded');
+      triggerWelcomeGreeting(true);
+    });
+
+    var exp = document.createElement('div');
+    exp.id = 'wc-dock-expanded';
+    exp.style.cssText = 'display:flex; flex-direction:column; gap:8px;';
+
+    var topRow = document.createElement('div');
+    topRow.style.cssText = 'display:flex; align-items:center; gap:10px;';
+
+    var bigAvatarWrap = document.createElement('div');
+    bigAvatarWrap.style.cssText = 'position:relative; width:64px; height:64px; border-radius:14px; overflow:hidden; border:2px solid #78BE20; background:#F8FAFC; flex-shrink:0;';
+
+    var bigAvatar = document.createElement('img');
+    bigAvatar.src = 'coach-avatar.png';
+    bigAvatar.alt = 'Wellness Coach';
+    bigAvatar.style.cssText = 'width:100%; height:100%; object-fit:cover; object-position:top center; display:block;';
+    bigAvatarWrap.appendChild(bigAvatar);
+
+    var headerInfo = document.createElement('div');
+    headerInfo.style.cssText = 'flex:1; min-width:0;';
+
+    var titleLine = document.createElement('div');
+    titleLine.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
+
+    var nameEl = document.createElement('strong');
+    nameEl.style.cssText = 'font-size:0.9rem; color:#FFFFFF;';
+    nameEl.textContent = 'Wellness Coach';
+
+    var minBtn = document.createElement('button');
+    minBtn.type = 'button';
+    minBtn.title = 'Minimize to corner bubble';
+    minBtn.textContent = '—';
+    minBtn.style.cssText = 'background:#334155; color:#E2E8F0; border:none; border-radius:8px; width:26px; height:24px; font-weight:800; cursor:pointer;';
+    minBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      dock.dataset.userPinnedMini = '1';
+      setDockMode('mini');
+    });
+
+    titleLine.appendChild(nameEl);
+    titleLine.appendChild(minBtn);
+
+    var bubbleEl = document.createElement('p');
+    bubbleEl.id = 'wc-dock-greeting';
+    bubbleEl.style.cssText = 'margin:4px 0 0 0; font-size:0.78rem; color:#E2E8F0; line-height:1.35;';
+    bubbleEl.textContent = 'Hi Leanne! Ready for a gentle stretch or check-in whenever you are.';
+
+    headerInfo.appendChild(titleLine);
+    headerInfo.appendChild(bubbleEl);
+
+    topRow.appendChild(bigAvatarWrap);
+    topRow.appendChild(headerInfo);
+
+    var actionRow = document.createElement('div');
+    actionRow.style.cssText = 'display:flex; gap:6px;';
+
+    var greetBtn = document.createElement('button');
+    greetBtn.type = 'button';
+    greetBtn.id = 'wc-dock-say-hi';
+    greetBtn.style.cssText = 'flex:1; background:#78BE20; color:#1E293B; border:none; border-radius:10px; padding:7px 8px; font-weight:800; font-size:0.78rem; cursor:pointer;';
+    greetBtn.textContent = 'Say Hello';
+    greetBtn.addEventListener('click', function () {
+      triggerWelcomeGreeting(true);
+    });
+
+    var openFullBtn = document.createElement('button');
+    openFullBtn.type = 'button';
+    openFullBtn.style.cssText = 'flex:1; background:#F37021; color:#FFFFFF; border:none; border-radius:10px; padding:7px 8px; font-weight:800; font-size:0.78rem; cursor:pointer;';
+    openFullBtn.textContent = 'Open 3D & Chat';
+    openFullBtn.addEventListener('click', function () {
+      if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
+        window.CoachUI.openDrawer();
+      } else {
+        var allBtns = document.querySelectorAll('button');
+        for (var i = 0; i < allBtns.length; i++) {
+          if (/wellness coach/i.test(allBtns[i].textContent || '') && !allBtns[i].closest('#wc-smart-dock')) {
+            allBtns[i].click();
+            break;
+          }
+        }
+      }
+      setTimeout(pinCoachAvatarStage, 120);
+    });
+
+    actionRow.appendChild(greetBtn);
+    actionRow.appendChild(openFullBtn);
+
+    exp.appendChild(topRow);
+    exp.appendChild(actionRow);
+
+    dock.appendChild(mini);
+    dock.appendChild(exp);
+    document.body.appendChild(dock);
+  }
+
+  function getWelcomeText() {
+    var now = new Date();
+    if (now.getMonth() === 11 && now.getDate() === 25) {
+      return "Merry Christmas, Babydoll! Wishing you a peaceful, joyful morning—whenever you're ready, we've got One More Chance to make today feel wonderful.";
+    }
+    return 'Hi Leanne! Ready for a gentle stretch or check-in whenever you are.';
+  }
+
+  function triggerWelcomeGreeting(forceSpeak) {
+    if (state.greetedThisLoad && !forceSpeak) return;
+    state.greetedThisLoad = true;
+    var msg = getWelcomeText();
+    var bubble = document.getElementById('wc-dock-greeting');
+    if (bubble) bubble.textContent = msg;
+
+    if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
+      window.CoachUI.openDrawer();
+    }
+    speak(msg);
+  }
+
+  function setupAutoLaunchGreeting() {
+    var msg = getWelcomeText();
+    var bubble = document.getElementById('wc-dock-greeting');
+    if (bubble) bubble.textContent = msg;
+
+    setTimeout(function () {
+      if (!isFormOrChartOpen()) {
+        if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
+          window.CoachUI.openDrawer();
+        }
+        pinCoachAvatarStage();
+      }
+      state.pendingGreeting = true;
+      var unlockAudio = function () {
+        if (!state.pendingGreeting) return;
+        state.pendingGreeting = false;
+        document.removeEventListener('pointerdown', unlockAudio);
+        document.removeEventListener('keydown', unlockAudio);
+        triggerWelcomeGreeting(true);
+      };
+      document.addEventListener('pointerdown', unlockAudio, { once: true });
+      document.addEventListener('keydown', unlockAudio, { once: true });
+
+      try {
+        triggerWelcomeGreeting(false);
+      } catch (e) {}
+    }, 650);
   }
 
   function pinCoachAvatarStage() {
     var stage = findCoachStage();
     if (!stage) return;
 
-    stage.style.position = 'sticky';
-    stage.style.top = '0px';
-    stage.style.zIndex = '45';
-    stage.style.width = '100%';
-    stage.style.boxSizing = 'border-box';
-    stage.style.minHeight = '185px';
-    if (!state.isSpeaking) {
-      stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.22)';
-    }
-
+    var scrollContainer = null;
     var parent = stage.parentElement;
     while (parent && parent !== document.body && parent !== document.documentElement) {
       var cs = window.getComputedStyle(parent);
       var ovY = cs.overflowY;
-      if (ovY === 'auto' || ovY === 'scroll') {
-        if (!stage.dataset.wcScrollBound) {
-          stage.dataset.wcScrollBound = '1';
-          stage.style.transition = 'min-height 0.18s ease, height 0.18s ease';
-          var scroller = parent;
-          scroller.addEventListener('scroll', function () {
-            if (scroller.scrollTop > 30 && !state.isSpeaking) {
-              stage.style.minHeight = '155px';
-              stage.style.height = '155px';
-            } else {
-              stage.style.minHeight = '195px';
-              stage.style.height = '';
-            }
-          }, { passive: true });
-        }
+      if ((ovY === 'auto' || ovY === 'scroll') && parent.scrollHeight > parent.clientHeight + 10) {
+        scrollContainer = parent;
         break;
       }
-      if (ovY === 'hidden' || ovY === 'clip') {
-        parent.style.overflow = 'visible';
-      }
       parent = parent.parentElement;
+    }
+
+    if (scrollContainer && scrollContainer.parentElement && !stage.dataset.wcPermanentPinned) {
+      var drawerCard = scrollContainer.parentElement;
+      stage.dataset.wcPermanentPinned = '1';
+      drawerCard.style.display = 'flex';
+      drawerCard.style.flexDirection = 'column';
+      drawerCard.style.overflow = 'hidden';
+
+      stage.style.flex = '0 0 190px';
+      stage.style.height = '190px';
+      stage.style.minHeight = '190px';
+      stage.style.width = '100%';
+      stage.style.boxSizing = 'border-box';
+      stage.style.position = 'relative';
+      stage.style.zIndex = '45';
+
+      scrollContainer.style.flex = '1 1 auto';
+      scrollContainer.style.minHeight = '0';
+      scrollContainer.style.overflowY = 'auto';
+
+      drawerCard.insertBefore(stage, scrollContainer);
+    } else if (!scrollContainer) {
+      stage.style.position = 'sticky';
+      stage.style.top = '0px';
+      stage.style.zIndex = '45';
+      stage.style.minHeight = '190px';
     }
   }
 
@@ -1091,21 +1253,26 @@
     return true;
   }
 
-  function watchForVoicePanel() {
-    ensureFloatingCoachBadge();
+  function monitorLayoutAndContext() {
+    ensureSmartCoachDock();
     mountFallbackSettingsCard();
     pinCoachAvatarStage();
-    setInterval(function () {
-      ensureFloatingCoachBadge();
-      mountFallbackSettingsCard();
-      pinCoachAvatarStage();
-    }, 500);
+
+    var dock = document.getElementById('wc-smart-dock');
+    if (dock && !state.isSpeaking) {
+      if (isFormOrChartOpen() || dock.dataset.userPinnedMini === '1') {
+        if (dock.dataset.mode !== 'mini') setDockMode('mini');
+      } else {
+        if (dock.dataset.mode !== 'expanded') setDockMode('expanded');
+      }
+    }
+  }
+
+  function watchForVoicePanel() {
+    monitorLayoutAndContext();
+    setInterval(monitorLayoutAndContext, 450);
     if (typeof MutationObserver !== 'undefined' && document.body) {
-      var observer = new MutationObserver(function () {
-        ensureFloatingCoachBadge();
-        mountFallbackSettingsCard();
-        pinCoachAvatarStage();
-      });
+      var observer = new MutationObserver(monitorLayoutAndContext);
       observer.observe(document.body, { childList: true, subtree: true });
     }
   }
@@ -1133,7 +1300,7 @@
       window.CoachUI.init(window.WellnessCoach);
     }
     watchForVoicePanel();
-    checkChristmasMorningGreeting();
+    setupAutoLaunchGreeting();
   }
 
   if (document.readyState === 'loading') {
