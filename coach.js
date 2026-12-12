@@ -232,8 +232,12 @@
     if (!text) return;
     state.isSpeaking = true;
 
+    // Immediately bring the 3D coach stage into view and show speaking glow whenever she talks
+    revealCoachWhileSpeaking();
+
     var finish = function () {
       state.isSpeaking = false;
+      setCoachSpeakingGlow(false);
       if (typeof onDone === 'function') onDone();
     };
 
@@ -857,11 +861,11 @@
     var canvases = document.querySelectorAll('canvas');
     for (var i = 0; i < canvases.length; i++) {
       var c = canvases[i];
-      if (c.offsetWidth >= 80 && c.offsetHeight >= 80) {
+      if (c.offsetWidth >= 60 && c.offsetHeight >= 60) {
         var box = c.parentElement || c;
-        if (box.parentElement) {
+        if (box.parentElement && !box.parentElement.querySelector('input, textarea')) {
           var rect = box.parentElement.getBoundingClientRect();
-          if (rect.height > 100 && rect.height < 520) {
+          if (rect.height > 80 && rect.height < 420) {
             return box.parentElement;
           }
         }
@@ -871,59 +875,79 @@
     return null;
   }
 
-  function pinCoachAvatarStage() {
+  function setCoachSpeakingGlow(isTalking) {
+    var stage = findCoachStage();
+    if (!stage) return;
+    if (isTalking) {
+      stage.style.outline = '3px solid #F37021';
+      stage.style.boxShadow = '0 0 0 4px rgba(120, 190, 32, 0.45), 0 12px 26px rgba(15, 23, 42, 0.35)';
+    } else {
+      stage.style.outline = '';
+      stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.22)';
+    }
+  }
+
+  function revealCoachWhileSpeaking() {
+    pinCoachAvatarStage();
     var stage = findCoachStage();
     if (!stage) return;
 
-    var scrollContainer = null;
+    setCoachSpeakingGlow(true);
+
+    // Ensure the stage is never collapsed to 0px and smoothly scroll the drawer back up so her face & lip-sync are front and center!
+    stage.style.display = '';
+    stage.style.minHeight = '195px';
+
     var parent = stage.parentElement;
     while (parent && parent !== document.body && parent !== document.documentElement) {
       var cs = window.getComputedStyle(parent);
-      var ovY = cs.overflowY;
-      if ((ovY === 'auto' || ovY === 'scroll') && parent.scrollHeight > parent.clientHeight + 20) {
-        scrollContainer = parent;
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight + 10) {
+        parent.scrollTo({ top: 0, behavior: 'smooth' });
         break;
       }
       parent = parent.parentElement;
     }
+  }
 
-    if (!scrollContainer) return;
+  function pinCoachAvatarStage() {
+    var stage = findCoachStage();
+    if (!stage) return;
 
-    var drawerCard = scrollContainer.parentElement;
-    if (drawerCard && !stage.dataset.wcDocked) {
-      stage.dataset.wcDocked = '1';
-      drawerCard.style.display = 'flex';
-      drawerCard.style.flexDirection = 'column';
-      drawerCard.style.overflow = 'hidden';
-
-      stage.style.flex = '0 0 auto';
-      stage.style.width = '100%';
-      stage.style.boxSizing = 'border-box';
-      stage.style.zIndex = '45';
+    stage.style.position = 'sticky';
+    stage.style.top = '0px';
+    stage.style.zIndex = '45';
+    stage.style.width = '100%';
+    stage.style.boxSizing = 'border-box';
+    stage.style.minHeight = '185px';
+    if (!state.isSpeaking) {
       stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.22)';
-
-      scrollContainer.style.flex = '1 1 auto';
-      scrollContainer.style.minHeight = '0';
-      scrollContainer.style.overflowY = 'auto';
-
-      drawerCard.insertBefore(stage, scrollContainer);
     }
 
-    if (!stage.dataset.wcScrollBound) {
-      stage.dataset.wcScrollBound = '1';
-      stage.style.transition = 'height 0.18s ease, max-height 0.18s ease';
-      scrollContainer.addEventListener('scroll', function () {
-        if (scrollContainer.scrollTop > 25) {
-          if (!stage.dataset.wcOrigHeight) {
-            stage.dataset.wcOrigHeight = stage.style.height || '';
-          }
-          stage.style.height = '165px';
-          stage.style.maxHeight = '165px';
-        } else {
-          stage.style.height = stage.dataset.wcOrigHeight || '';
-          stage.style.maxHeight = '';
+    var parent = stage.parentElement;
+    while (parent && parent !== document.body && parent !== document.documentElement) {
+      var cs = window.getComputedStyle(parent);
+      var ovY = cs.overflowY;
+      if (ovY === 'auto' || ovY === 'scroll') {
+        if (!stage.dataset.wcScrollBound) {
+          stage.dataset.wcScrollBound = '1';
+          stage.style.transition = 'min-height 0.18s ease, height 0.18s ease';
+          var scroller = parent;
+          scroller.addEventListener('scroll', function () {
+            if (scroller.scrollTop > 30 && !state.isSpeaking) {
+              stage.style.minHeight = '155px';
+              stage.style.height = '155px';
+            } else {
+              stage.style.minHeight = '195px';
+              stage.style.height = '';
+            }
+          }, { passive: true });
         }
-      }, { passive: true });
+        break;
+      }
+      if (ovY === 'hidden' || ovY === 'clip') {
+        parent.style.overflow = 'visible';
+      }
+      parent = parent.parentElement;
     }
   }
 
