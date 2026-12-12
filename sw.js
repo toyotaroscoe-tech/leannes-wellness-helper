@@ -1,19 +1,12 @@
-const CACHE_NAME = 'leanne-wellness-v23';
+const CACHE_NAME = 'leanne-wellness-v24';
 const ASSETS = [
   './',
   './index.html',
   './coach.js',
   './coach-ui.js',
-  './coach-3d.js',
   './voice.js',
   './nutrition.js',
   './coach-avatar.png',
-  './coach-3d.glb',
-  './anims/Talking.fbx',
-  './anims/Head Nod Yes.fbx',
-  './anims/Arm Stretching.fbx',
-  './anims/Squat.fbx',
-  './anims/Clapping.fbx',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -41,7 +34,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  const isHeavyStatic = /\.(glb|fbx|png|svg|jpg|jpeg|webp)$/i.test(url.pathname);
+  const isHeavyStatic = /\.(png|svg|jpg|jpeg|webp)$/i.test(url.pathname);
 
   if (isHeavyStatic) {
     event.respondWith(
