@@ -6,6 +6,8 @@
   let isTvView = false;
   let voiceHooked = false;
   let isSpeaking = false;
+  let silenceTimer = null;
+  let watchdogTimer = null;
 
   const POSE_GUIDES = [
     { match: /breath|inhale|exhale|sigh|belly/i, badge: 'Slow Breathing', tip: 'Inhale gently through your nose, soften your shoulders on the exhale.' },
@@ -203,7 +205,7 @@
       }
       #coach-talk-video {
         opacity: 0;
-        transition: opacity 0.16s ease-in-out;
+        transition: opacity 0.12s ease-in-out;
         pointer-events: none;
         z-index: 2;
       }
@@ -420,52 +422,59 @@
     document.head.appendChild(style);
   }
 
-  function startTalkVideo() {
-    const video = document.getElementById('coach-talk-video');
-    if (!video) return;
-    video.classList.add('active');
-    if (video.paused) {
-      const p = video.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          video.muted = true;
-          video.play().catch(() => {
-            video.classList.remove('active');
-          });
-        });
-      }
+  function clearTimers() {
+    if (silenceTimer) {
+      clearTimeout(silenceTimer);
+      silenceTimer = null;
     }
-  }
-
-  function stopTalkVideo() {
-    const video = document.getElementById('coach-talk-video');
-    if (!video) return;
-    video.classList.remove('active');
-    try {
-      video.pause();
-    } catch (e) {}
+    if (watchdogTimer) {
+      clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+    }
   }
 
   function setSpeakingVisuals(active, level) {
     const wrap = document.getElementById('coach-stage-wrap');
     const card = document.getElementById('coach-portrait-card');
     const statusText = document.getElementById('coach-status-text');
+    const video = document.getElementById('coach-talk-video');
     const clamped = Math.max(0, Math.min(1, Number(level) || 0));
 
     if (active) {
+      if (silenceTimer) {
+        clearTimeout(silenceTimer);
+        silenceTimer = null;
+      }
       if (!isSpeaking) {
         isSpeaking = true;
         if (wrap) wrap.classList.add('speaking');
         if (statusText) statusText.textContent = 'Coach Speaking...';
-        startTalkVideo();
+        if (video) {
+          video.classList.add('active');
+        }
+      }
+      if (video) {
+        if (clamped > 0.045) {
+          const rate = 0.7 + Math.min(0.65, clamped * 1.15);
+          try { video.playbackRate = Number(rate.toFixed(2)); } catch (e) {}
+          if (video.paused) {
+            video.play().catch(() => {
+              video.muted = true;
+              video.play().catch(() => {});
+            });
+          }
+        } else if (!video.paused) {
+          try { video.pause(); } catch (e) {}
+        }
       }
       if (card) {
-        const scale = 1 + clamped * 0.045;
-        const glow = Math.round(18 + clamped * 24);
+        const scale = 1 + clamped * 0.04;
+        const glow = Math.round(18 + clamped * 22);
         card.style.transform = `scale(${scale.toFixed(3)})`;
         card.style.boxShadow = `0 12px ${glow}px rgba(243, 112, 33, 0.42)`;
       }
-    } else if (isSpeaking) {
+    } else {
+      clearTimers();
       isSpeaking = false;
       if (wrap) wrap.classList.remove('speaking');
       if (statusText) statusText.textContent = 'Studio Coach • Ready';
@@ -473,7 +482,13 @@
         card.style.transform = 'scale(1)';
         card.style.boxShadow = '0 12px 28px rgba(31, 36, 33, 0.16)';
       }
-      stopTalkVideo();
+      if (video) {
+        video.classList.remove('active');
+        try {
+          video.pause();
+          video.currentTime = 0;
+        } catch (e) {}
+      }
     }
   }
 
@@ -483,7 +498,23 @@
 
     const handleLevel = (level) => {
       const num = Number(level) || 0;
-      setSpeakingVisuals(num > 0.02, num);
+      if (num > 0.03) {
+        setSpeakingVisuals(true, num);
+        if (silenceTimer) clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => {
+          setSpeakingVisuals(false, 0);
+        }, 260);
+      } else if (isSpeaking) {
+        const video = document.getElementById('coach-talk-video');
+        if (video && !video.paused) {
+          try { video.pause(); } catch (e) {}
+        }
+        if (!silenceTimer) {
+          silenceTimer = setTimeout(() => {
+            setSpeakingVisuals(false, 0);
+          }, 260);
+        }
+      }
     };
 
     if (typeof window.FamilyVoice.onAudioLevel === 'function') {
@@ -495,7 +526,15 @@
       window.FamilyVoice.speak = function (text, opts) {
         const safeOpts = Object.assign({}, opts || {});
         const origEnd = safeOpts.onEnd;
-        setSpeakingVisuals(true, 0.4);
+        const wordCount = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+        const maxMs = Math.min(25000, Math.max(2200, wordCount * 520 + 1200));
+
+        setSpeakingVisuals(true, 0.25);
+        if (watchdogTimer) clearTimeout(watchdogTimer);
+        watchdogTimer = setTimeout(() => {
+          setSpeakingVisuals(false, 0);
+        }, maxMs);
+
         safeOpts.onEnd = function () {
           setSpeakingVisuals(false, 0);
           if (typeof origEnd === 'function') origEnd();
@@ -503,6 +542,15 @@
         return origSpeak(text, safeOpts);
       };
       window.FamilyVoice._videoWrapped = true;
+    }
+
+    if (typeof window.FamilyVoice.stop === 'function' && !window.FamilyVoice._stopWrapped) {
+      const origStop = window.FamilyVoice.stop.bind(window.FamilyVoice);
+      window.FamilyVoice.stop = function () {
+        setSpeakingVisuals(false, 0);
+        return origStop();
+      };
+      window.FamilyVoice._stopWrapped = true;
     }
   }
 
