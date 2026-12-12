@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEYS = {
+  var STORAGE_KEYS = {
     CUSTOM_ROUTINES: 'wellness_coach_custom_routines_v1',
     SESSIONS: 'wellness_coach_sessions_v1',
     XMAS_SHOWN: 'wellness_coach_xmas_2026_shown',
@@ -14,22 +14,22 @@
     CHECKINS: 'wellness_checkins_v1'
   };
 
-  const TEXT_MODELS = [
+  var TEXT_MODELS = [
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
     'gemini-3.8-flash'
   ];
 
-  const GROQ_MODELS = [
+  var GROQ_MODELS = [
     'openai/gpt-oss-120b',
     'qwen/qwen3.8-27b'
   ];
 
-  const OPENROUTER_MODELS = [
+  var OPENROUTER_MODELS = [
     'openrouter/free'
   ];
 
-  const DEFAULT_ROUTINES = [
+  var DEFAULT_ROUTINES = [
     {
       id: 'morning-wake',
       title: 'Gentle Morning Wake-Up',
@@ -76,7 +76,7 @@
     }
   ];
 
-  const state = {
+  var state = {
     activeRoutine: null,
     stepIndex: 0,
     secondsLeft: 0,
@@ -96,30 +96,30 @@
   }
 
   function getKeys() {
-    let gemini = cleanKey(localStorage.getItem(STORAGE_KEYS.GEMINI_KEY));
-    let groq = cleanKey(localStorage.getItem(STORAGE_KEYS.GROQ_KEY));
-    let openrouter = cleanKey(localStorage.getItem(STORAGE_KEYS.OPENROUTER_KEY));
+    var gemini = cleanKey(localStorage.getItem(STORAGE_KEYS.GEMINI_KEY));
+    var groq = cleanKey(localStorage.getItem(STORAGE_KEYS.GROQ_KEY));
+    var openrouter = cleanKey(localStorage.getItem(STORAGE_KEYS.OPENROUTER_KEY));
 
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
+      var raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (raw) {
-        const parsed = JSON.parse(raw);
+        var parsed = JSON.parse(raw);
         if (!gemini && parsed && parsed.apiKey) gemini = cleanKey(parsed.apiKey);
         if (!groq && parsed && parsed.groqApiKey) groq = cleanKey(parsed.groqApiKey);
         if (!openrouter && parsed && parsed.openrouterApiKey) openrouter = cleanKey(parsed.openrouterApiKey);
       }
     } catch (e) {}
 
-    return { gemini, groq, openrouter };
+    return { gemini: gemini, groq: groq, openrouter: openrouter };
   }
 
-  function saveKeys(keysObj) {
-    const gemini = keysObj && keysObj.gemini;
-    const groq = keysObj && keysObj.groq;
-    const openrouter = keysObj && keysObj.openrouter;
+  function saveKeys(opts) {
+    var gemini = opts.gemini;
+    var groq = opts.groq;
+    var openrouter = opts.openrouter;
 
     if (gemini !== undefined) {
-      const k = cleanKey(gemini);
+      var k = cleanKey(gemini);
       localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, k);
       if (window.FamilyVoice && typeof window.FamilyVoice.setApiKey === 'function') {
         window.FamilyVoice.setApiKey(k);
@@ -131,9 +131,9 @@
     if (openrouter !== undefined) localStorage.setItem(STORAGE_KEYS.OPENROUTER_KEY, cleanKey(openrouter));
 
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
+      var raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (raw) {
-        const parsed = JSON.parse(raw);
+        var parsed = JSON.parse(raw);
         if (gemini !== undefined) parsed.apiKey = cleanKey(gemini);
         if (groq !== undefined) parsed.groqApiKey = cleanKey(groq);
         if (openrouter !== undefined) parsed.openrouterApiKey = cleanKey(openrouter);
@@ -144,12 +144,12 @@
 
   (function ingestUrlKeys() {
     try {
-      const params = new URLSearchParams(window.location.search);
-      const gKey = params.get('key') || params.get('apikey') || params.get('geminiKey');
-      const groqKey = params.get('groqKey') || params.get('groq');
-      const orKey = params.get('orKey') || params.get('openrouterKey') || params.get('openrouter');
+      var params = new URLSearchParams(window.location.search);
+      var gKey = params.get('key') || params.get('apikey') || params.get('geminiKey');
+      var groqKey = params.get('groqKey') || params.get('groq');
+      var orKey = params.get('orKey') || params.get('openrouterKey') || params.get('openrouter');
 
-      let changed = false;
+      var changed = false;
       if (gKey) { saveKeys({ gemini: gKey }); changed = true; }
       if (groqKey) { saveKeys({ groq: groqKey }); changed = true; }
       if (orKey) { saveKeys({ openrouter: orKey }); changed = true; }
@@ -158,8 +158,8 @@
         ['key', 'apikey', 'geminiKey', 'groqKey', 'groq', 'orKey', 'openrouterKey', 'openrouter'].forEach(function (p) {
           params.delete(p);
         });
-        const cleanSearch = params.toString();
-        const newUrl = window.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + window.location.hash;
+        var cleanSearch = params.toString();
+        var newUrl = window.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + window.location.hash;
         window.history.replaceState({}, '', newUrl);
       }
     } catch (e) {}
@@ -167,7 +167,7 @@
 
   function getCustomRoutines() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_ROUTINES);
+      var raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_ROUTINES);
       return raw ? JSON.parse(raw) : [];
     } catch (e) {
       return [];
@@ -175,7 +175,7 @@
   }
 
   function saveCustomRoutine(routine) {
-    const list = getCustomRoutines();
+    var list = getCustomRoutines();
     list.push(routine);
     localStorage.setItem(STORAGE_KEYS.CUSTOM_ROUTINES, JSON.stringify(list));
     return getAllRoutines();
@@ -186,16 +186,16 @@
   }
 
   function buildWellnessSnapshot() {
-    const parts = [];
+    var parts = [];
     try {
-      const rawMain = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
+      var rawMain = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (rawMain) {
-        const data = JSON.parse(rawMain);
-        const today = new Date().toISOString().slice(0, 10);
-        const logs = Array.isArray(data.logs) ? data.logs : [];
-        const todayLog = logs.find(function (l) { return String(l.date || '').startsWith(today); }) || logs[0];
+        var data = JSON.parse(rawMain);
+        var today = new Date().toISOString().slice(0, 10);
+        var logs = Array.isArray(data.logs) ? data.logs : [];
+        var todayLog = logs.find(function (l) { return String(l.date || '').indexOf(today) === 0; }) || logs[0];
         if (todayLog) {
-          const bits = [];
+          var bits = [];
           if (todayLog.energy) bits.push('energy ' + todayLog.energy + '/5');
           if (todayLog.mood) bits.push('mood: ' + todayLog.mood);
           if (todayLog.sleep) bits.push('sleep: ' + todayLog.sleep);
@@ -208,17 +208,17 @@
     } catch (e) {}
 
     try {
-      const voiceCheckins = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
+      var voiceCheckins = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
       if (voiceCheckins.length) {
-        const recent = voiceCheckins.slice(0, 3).map(function (c) { return c.note || JSON.stringify(c); }).join('; ');
+        var recent = voiceCheckins.slice(0, 3).map(function (c) { return c.note || JSON.stringify(c); }).join('; ');
         parts.push('Recent voice logs: ' + recent + '.');
       }
     } catch (e) {}
 
     try {
-      const sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
+      var sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
       if (sessions.length) {
-        const last = sessions[0];
+        var last = sessions[0];
         parts.push('Total completed routines: ' + sessions.length + ' (most recent: "' + last.title + '" for ' + last.minutes + ' min).');
       }
     } catch (e) {}
@@ -230,18 +230,18 @@
     if (!text) return;
     state.isSpeaking = true;
 
-    const finish = function () {
+    function finish() {
       state.isSpeaking = false;
       if (typeof onDone === 'function') onDone();
-    };
+    }
 
     if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
       window.FamilyVoice.speak(text, { onEnd: finish });
     } else if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const voices = window.speechSynthesis.getVoices() || [];
-      const femaleVoice = voices.find(function (v) { return /Aria|Jenny|Samantha|Ava|Zira|Google UK English Female|Google US English/i.test(v.name); }) || voices[0];
-      const utter = new SpeechSynthesisUtterance(text);
+      var voices = window.speechSynthesis.getVoices() || [];
+      var femaleVoice = voices.find(function (v) { return /Aria|Jenny|Samantha|Ava|Zira|Google UK English Female|Google US English/i.test(v.name); }) || voices[0];
+      var utter = new SpeechSynthesisUtterance(text);
       if (femaleVoice) utter.voice = femaleVoice;
       utter.rate = 0.96;
       utter.pitch = 1.05;
@@ -253,14 +253,16 @@
     }
   }
 
-  async function requestWakeLock() {
+  function requestWakeLock() {
     if (!('wakeLock' in navigator)) return;
     try {
       if (!state.wakeLock) {
-        state.wakeLock = await navigator.wakeLock.request('screen');
-        state.wakeLock.addEventListener('release', function () {
-          state.wakeLock = null;
-        });
+        navigator.wakeLock.request('screen').then(function (lock) {
+          state.wakeLock = lock;
+          state.wakeLock.addEventListener('release', function () {
+            state.wakeLock = null;
+          });
+        }).catch(function () {});
       }
     } catch (e) {}
   }
@@ -282,7 +284,7 @@
 
   function syncUI() {
     if (window.CoachUI && typeof window.CoachUI.updateSession === 'function') {
-      const step = state.activeRoutine ? state.activeRoutine.steps[state.stepIndex] : null;
+      var step = state.activeRoutine ? state.activeRoutine.steps[state.stepIndex] : null;
       window.CoachUI.updateSession({
         routine: state.activeRoutine,
         step: step,
@@ -297,7 +299,7 @@
   }
 
   function startRoutine(routineId) {
-    const routine = getAllRoutines().find(function (r) { return r.id === routineId; });
+    var routine = getAllRoutines().find(function (r) { return r.id === routineId; });
     if (!routine || !routine.steps.length) return;
     stopTimer();
     if (window.FamilyVoice && typeof window.FamilyVoice.playChime === 'function') {
@@ -310,7 +312,7 @@
 
   function loadStep(index, autoStart) {
     if (!state.activeRoutine) return;
-    const step = state.activeRoutine.steps[index];
+    var step = state.activeRoutine.steps[index];
     if (!step) {
       completeRoutine();
       return;
@@ -371,12 +373,12 @@
 
   function prevStep() {
     if (!state.activeRoutine) return;
-    const target = Math.max(0, state.stepIndex - 1);
+    var target = Math.max(0, state.stepIndex - 1);
     loadStep(target, state.isRunning);
   }
 
   function completeRoutine() {
-    const finished = state.activeRoutine;
+    var finished = state.activeRoutine;
     stopTimer();
     releaseWakeLock();
     state.activeRoutine = null;
@@ -394,8 +396,8 @@
 
   function logWorkoutSession(routine) {
     try {
-      const sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
-      const totalSec = routine.steps.reduce(function (acc, s) { return acc + (Number(s.duration) || 40); }, 0);
+      var sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
+      var totalSec = routine.steps.reduce(function (acc, s) { return acc + (Number(s.duration) || 40); }, 0);
       sessions.unshift({
         id: Date.now(),
         title: routine.title,
@@ -409,8 +411,9 @@
 
   function logQuickCheckIn(entry) {
     try {
-      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
-      list.unshift(Object.assign({}, entry, { timestamp: new Date().toISOString(), source: 'voice-coach' }));
+      var list = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHECKINS) || '[]');
+      var record = Object.assign({}, entry, { timestamp: new Date().toISOString(), source: 'voice-coach' });
+      list.unshift(record);
       localStorage.setItem(STORAGE_KEYS.CHECKINS, JSON.stringify(list.slice(0, 200)));
       window.dispatchEvent(new CustomEvent('wellness:data-updated', { detail: { type: 'checkin', entry: entry } }));
     } catch (e) {}
@@ -418,7 +421,7 @@
 
   function isRateLimitError(status, message) {
     if (status === 429 || status === 503) return true;
-    const lower = String(message || '').toLowerCase();
+    var lower = String(message || '').toLowerCase();
     return (
       lower.indexOf('429') !== -1 ||
       lower.indexOf('rate limit') !== -1 ||
@@ -429,12 +432,14 @@
   }
 
   async function callOpenAICompatible(opts) {
-    const res = await fetch(opts.endpoint, {
+    var headers = Object.assign({
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + opts.apiKey
+    }, opts.extraHeaders || {});
+
+    var res = await fetch(opts.endpoint, {
       method: 'POST',
-      headers: Object.assign({
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + opts.apiKey
-      }, opts.extraHeaders || {}),
+      headers: headers,
       body: JSON.stringify({
         model: opts.model,
         messages: [
@@ -447,14 +452,14 @@
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(function () { return {}; });
-      const err = new Error((errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status));
+      var errJson = await res.json().catch(function () { return {}; });
+      var err = new Error((errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status));
       err.status = res.status;
       throw err;
     }
 
-    const data = await res.json();
-    const reply = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
+    var data = await res.json();
+    var reply = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
       ? data.choices[0].message.content.trim()
       : '';
     return reply ? reply.replace(/\*+/g, '') : null;
@@ -463,26 +468,30 @@
   async function askGeminiCoach(promptText) {
     if (!navigator.onLine) return null;
 
-    const keys = getKeys();
-    if (!keys.gemini && !keys.groq && !keys.openrouter) return null;
+    var keys = getKeys();
+    var gemini = keys.gemini;
+    var groq = keys.groq;
+    var openrouter = keys.openrouter;
+    if (!gemini && !groq && !openrouter) return null;
 
-    const snapshot = buildWellnessSnapshot();
-    const systemPrompt = [
+    var snapshot = buildWellnessSnapshot();
+    var systemParts = [
       "You are Leanne's warm, encouraging female personal wellness and gentle movement coach.",
       'Keep replies concise (2 to 3 short, natural sentences that sound great read aloud).',
-      'Never give medical diagnoses; suggest gentle, practical everyday wellness steps.',
-      snapshot ? ('Current wellness context: ' + snapshot) : ''
-    ].filter(Boolean).join(' ');
+      'Never give medical diagnoses; suggest gentle, practical everyday wellness steps.'
+    ];
+    if (snapshot) systemParts.push('Current wellness context: ' + snapshot);
+    var systemPrompt = systemParts.join(' ');
 
-    const fullUserPrompt = systemPrompt + ' Leanne said: "' + promptText + '"';
-    const geminiInCooldown = Date.now() < state.geminiCooldownUntil;
+    var fullUserPrompt = systemPrompt + ' Leanne said: "' + promptText + '"';
+    var geminiInCooldown = Date.now() < state.geminiCooldownUntil;
 
-    if (keys.gemini && !geminiInCooldown) {
-      for (let i = 0; i < TEXT_MODELS.length; i++) {
-        const model = TEXT_MODELS[i];
+    if (gemini && !geminiInCooldown) {
+      for (var i = 0; i < TEXT_MODELS.length; i++) {
+        var model = TEXT_MODELS[i];
         try {
-          const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(keys.gemini);
-          const res = await fetch(url, {
+          var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(gemini);
+          var res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -490,16 +499,16 @@
             })
           });
           if (!res.ok) {
-            const errJson = await res.json().catch(function () { return {}; });
-            const msg = (errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status);
+            var errJson = await res.json().catch(function () { return {}; });
+            var msg = (errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status);
             if (isRateLimitError(res.status, msg)) {
               state.geminiCooldownUntil = Date.now() + 60000;
               break;
             }
             continue;
           }
-          const data = await res.json();
-          const reply = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text
+          var data = await res.json();
+          var reply = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text
             ? data.candidates[0].content.parts[0].text.trim()
             : '';
           if (reply) {
@@ -510,33 +519,33 @@
       }
     }
 
-    if (keys.groq) {
-      for (let i = 0; i < GROQ_MODELS.length; i++) {
-        const model = GROQ_MODELS[i];
+    if (groq) {
+      for (var g = 0; g < GROQ_MODELS.length; g++) {
+        var gModel = GROQ_MODELS[g];
         try {
-          const reply = await callOpenAICompatible({
+          var gReply = await callOpenAICompatible({
             endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-            apiKey: keys.groq,
-            model: model,
+            apiKey: groq,
+            model: gModel,
             systemPrompt: systemPrompt,
             promptText: promptText
           });
-          if (reply) {
-            state.lastProvider = { provider: 'Groq Free Fallback', model: model, fallbackUsed: true };
-            return reply;
+          if (gReply) {
+            state.lastProvider = { provider: 'Groq Free Fallback', model: gModel, fallbackUsed: true };
+            return gReply;
           }
         } catch (e) {}
       }
     }
 
-    if (keys.openrouter) {
-      for (let i = 0; i < OPENROUTER_MODELS.length; i++) {
-        const model = OPENROUTER_MODELS[i];
+    if (openrouter) {
+      for (var o = 0; o < OPENROUTER_MODELS.length; o++) {
+        var oModel = OPENROUTER_MODELS[o];
         try {
-          const reply = await callOpenAICompatible({
+          var oReply = await callOpenAICompatible({
             endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-            apiKey: keys.openrouter,
-            model: model,
+            apiKey: openrouter,
+            model: oModel,
             systemPrompt: systemPrompt,
             promptText: promptText,
             extraHeaders: {
@@ -544,46 +553,21 @@
               'X-Title': "Leanne's Wellness Helper"
             }
           });
-          if (reply) {
-            state.lastProvider = { provider: 'OpenRouter Free Fallback', model: model, fallbackUsed: true };
-            return reply;
+          if (oReply) {
+            state.lastProvider = { provider: 'OpenRouter Free Fallback', model: oModel, fallbackUsed: true };
+            return oReply;
           }
         } catch (e) {}
       }
-    }
-
-    if (keys.gemini && geminiInCooldown) {
-      try {
-        const model = TEXT_MODELS[0];
-        const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(keys.gemini);
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: fullUserPrompt }] }]
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text
-            ? data.candidates[0].content.parts[0].text.trim()
-            : '';
-          if (reply) {
-            state.geminiCooldownUntil = 0;
-            state.lastProvider = { provider: 'Google Gemini', model: model, fallbackUsed: false };
-            return reply.replace(/\*+/g, '');
-          }
-        }
-      } catch (e) {}
     }
 
     return null;
   }
 
   async function handleVoiceTranscript(rawTranscript) {
-    const clean = (rawTranscript || '').trim();
+    var clean = (rawTranscript || '').trim();
     if (!clean) return;
-    const lower = clean.toLowerCase();
+    var lower = clean.toLowerCase();
 
     if (window.CoachUI && typeof window.CoachUI.appendMessage === 'function') {
       window.CoachUI.appendMessage('user', clean);
@@ -626,7 +610,7 @@
 
     if (lower.indexOf('log ') === 0 || lower.indexOf('drank ') !== -1 || lower.indexOf('took my') !== -1 || lower.indexOf('feeling ') !== -1) {
       if (window.NutritionCoach && typeof window.NutritionCoach.handleVoiceLog === 'function') {
-        const result = window.NutritionCoach.handleVoiceLog(clean);
+        var result = window.NutritionCoach.handleVoiceLog(clean);
         if (result && result.reply) {
           replyToUser(result.reply);
           return;
@@ -638,26 +622,26 @@
     }
 
     if (window.NutritionCoach && typeof window.NutritionCoach.answerQuery === 'function') {
-      const nutritionReply = window.NutritionCoach.answerQuery(clean);
+      var nutritionReply = window.NutritionCoach.answerQuery(clean);
       if (nutritionReply) {
         replyToUser(nutritionReply);
         return;
       }
     }
 
-    const aiReply = await askGeminiCoach(clean);
+    var aiReply = await askGeminiCoach(clean);
     if (aiReply) {
       replyToUser(aiReply);
       return;
     }
 
-    let fallback = "I'm right here with you. Take a slow breath, stay hydrated, and let me know if you'd like to start a gentle stretch or log how you're feeling.";
+    var fallback = "I'm right here with you. Take a slow breath, stay hydrated, and let me know if you'd like to start a gentle stretch or log how you're feeling.";
     if (lower.indexOf('tired') !== -1 || lower.indexOf('fatigue') !== -1 || lower.indexOf('sore') !== -1) {
       fallback = 'Listen to your body today. A glass of water and our three-minute Evening Tension Release can help gently restore your energy without overdoing it.';
     } else if (lower.indexOf('water') !== -1 || lower.indexOf('hydrate') !== -1) {
       fallback = "Sipping water steadily throughout the day supports your joints, focus, and energy. Just say 'log water' whenever you finish a glass.";
     } else if (lower.indexOf('how am i') !== -1 || lower.indexOf('progress') !== -1 || lower.indexOf('summary') !== -1) {
-      const snap = buildWellnessSnapshot();
+      var snap = buildWellnessSnapshot();
       if (snap) {
         fallback = 'Here is where things stand: ' + snap + ' Keep taking it one gentle step at a time!';
       }
@@ -673,9 +657,9 @@
   }
 
   function initSpeechRecognition() {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) return null;
-    const rec = new SpeechRec();
+    var rec = new SpeechRec();
     rec.lang = 'en-US';
     rec.interimResults = false;
     rec.maxAlternatives = 1;
@@ -686,12 +670,12 @@
     };
 
     rec.onresult = function (event) {
-      const transcript = (event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || '';
+      var transcript = (event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || '';
       if (!transcript) return;
       if (state.wakeWordEnabled && !state.activeRoutine) {
-        const lower = transcript.toLowerCase();
+        var lower = transcript.toLowerCase();
         if (lower.indexOf('hey coach') !== -1 || lower.indexOf('hi coach') !== -1 || lower.indexOf('okay coach') !== -1) {
-          const stripped = transcript.replace(/^(hey|hi|okay|ok)\s+coach[.,\s]*/i, '').trim();
+          var stripped = transcript.replace(/^(hey|hi|okay|ok)\s+coach[.,\s]*/i, '').trim();
           if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
             window.CoachUI.openDrawer();
           }
@@ -746,8 +730,8 @@
   }
 
   function checkChristmasMorningGreeting() {
-    const now = new Date();
-    const isDec25 = now.getMonth() === 11 && now.getDate() === 25;
+    var now = new Date();
+    var isDec25 = now.getMonth() === 11 && now.getDate() === 25;
     if (!isDec25) return;
     if (localStorage.getItem(STORAGE_KEYS.XMAS_SHOWN) === '1') return;
 
@@ -761,11 +745,11 @@
   }
 
   function findVoiceSettingsCard() {
-    const badge = document.getElementById('fv-mode-badge');
+    var badge = document.getElementById('fv-mode-badge');
     if (badge && badge.parentElement && badge.parentElement.parentElement) {
       return badge.parentElement.parentElement;
     }
-    const audBtn = document.getElementById('fv-audition-btn');
+    var audBtn = document.getElementById('fv-audition-btn');
     if (audBtn && audBtn.parentElement && audBtn.parentElement.parentElement) {
       return audBtn.parentElement.parentElement;
     }
@@ -775,44 +759,45 @@
   function mountFallbackSettingsCard() {
     if (document.getElementById('wc-fallback-settings-card')) return true;
 
-    const voiceCard = findVoiceSettingsCard();
+    var voiceCard = findVoiceSettingsCard();
     if (!voiceCard || !voiceCard.parentElement) return false;
 
-    const keys = getKeys();
-    const activeVoice = (localStorage.getItem(STORAGE_KEYS.VOICE_NAME) || 'Aoede').trim();
-    const armed = Boolean(keys.groq || keys.openrouter);
+    var keys = getKeys();
+    var activeVoice = (localStorage.getItem(STORAGE_KEYS.VOICE_NAME) || 'Aoede').trim();
+    var isArmed = Boolean(keys.groq || keys.openrouter);
 
-    const card = document.createElement('div');
+    var card = document.createElement('div');
     card.id = 'wc-fallback-settings-card';
     card.style.cssText = 'background:#26303D; color:#FFFFFF; border-radius:14px; padding:12px; margin-top:10px;';
 
-    const header = document.createElement('div');
+    var header = document.createElement('div');
     header.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;';
 
-    const title = document.createElement('strong');
+    var title = document.createElement('strong');
     title.style.fontSize = '0.9rem';
     title.textContent = 'Free Chat Fallback (Groq / OpenRouter)';
 
-    const badgeEl = document.createElement('span');
+    var badgeEl = document.createElement('span');
     badgeEl.id = 'wc-fb-badge';
-    badgeEl.style.cssText = 'background:' + (armed ? '#78BE20' : '#4E5A47') + '; color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:4px 9px; border-radius:999px; white-space:nowrap;';
-    badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
+    badgeEl.style.cssText = 'color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:4px 9px; border-radius:999px; white-space:nowrap;';
+    badgeEl.style.background = isArmed ? '#78BE20' : '#4E5A47';
+    badgeEl.textContent = isArmed ? 'Fallback Armed' : 'Optional Backup';
 
     header.appendChild(title);
     header.appendChild(badgeEl);
     card.appendChild(header);
 
-    const desc = document.createElement('p');
+    var desc = document.createElement('p');
     desc.style.cssText = 'font-size:0.78rem; color:#CBD5E1; margin:0 0 10px 0; line-height:1.4;';
     desc.textContent = 'Google AI Studio handles your neural voice (' + activeVoice + ', cached locally) and primary Q&A. Add a free Groq or OpenRouter key so coaching answers keep flowing if Gemini ever hits a rate limit.';
     card.appendChild(desc);
 
-    const groqLabel = document.createElement('label');
+    var groqLabel = document.createElement('label');
     groqLabel.style.cssText = 'display:block; font-size:0.76rem; color:#E2E8F0; margin-bottom:4px;';
     groqLabel.textContent = 'Free Groq API Key (gsk_...)';
     card.appendChild(groqLabel);
 
-    const groqInput = document.createElement('input');
+    var groqInput = document.createElement('input');
     groqInput.type = 'password';
     groqInput.id = 'wc-groq-key-input';
     groqInput.value = keys.groq;
@@ -820,12 +805,12 @@
     groqInput.style.cssText = 'width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.85rem; margin-bottom:8px;';
     card.appendChild(groqInput);
 
-    const orLabel = document.createElement('label');
+    var orLabel = document.createElement('label');
     orLabel.style.cssText = 'display:block; font-size:0.76rem; color:#E2E8F0; margin-bottom:4px;';
     orLabel.textContent = 'Free OpenRouter API Key (sk-or-...)';
     card.appendChild(orLabel);
 
-    const orInput = document.createElement('input');
+    var orInput = document.createElement('input');
     orInput.type = 'password';
     orInput.id = 'wc-or-key-input';
     orInput.value = keys.openrouter;
@@ -833,16 +818,16 @@
     orInput.style.cssText = 'width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; border:1px solid #475569; background:#1E293B; color:#FFFFFF; font-size:0.85rem; margin-bottom:10px;';
     card.appendChild(orInput);
 
-    const btnRow = document.createElement('div');
+    var btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex; gap:8px;';
 
-    const saveBtn = document.createElement('button');
+    var saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.id = 'wc-save-fb-btn';
     saveBtn.style.cssText = 'flex:1; background:#F37021; color:#FFFFFF; border:none; border-radius:10px; padding:10px; font-weight:800; font-size:0.86rem; cursor:pointer;';
     saveBtn.textContent = 'Save Fallback Keys';
 
-    const testBtn = document.createElement('button');
+    var testBtn = document.createElement('button');
     testBtn.type = 'button';
     testBtn.id = 'wc-test-fb-btn';
     testBtn.style.cssText = 'background:#475569; color:#FFFFFF; border:none; border-radius:10px; padding:10px 12px; font-weight:700; font-size:0.84rem; cursor:pointer;';
@@ -852,7 +837,7 @@
     btnRow.appendChild(testBtn);
     card.appendChild(btnRow);
 
-    const statusEl = document.createElement('div');
+    var statusEl = document.createElement('div');
     statusEl.id = 'wc-fb-status';
     statusEl.style.cssText = 'display:none; margin-top:8px; font-size:0.78rem; padding:8px 10px; border-radius:8px; line-height:1.35;';
     card.appendChild(statusEl);
@@ -860,16 +845,16 @@
     voiceCard.insertAdjacentElement('afterend', card);
 
     saveBtn.addEventListener('click', function () {
-      const groqVal = groqInput.value || '';
-      const orVal = orInput.value || '';
+      var groqVal = groqInput.value || '';
+      var orVal = orInput.value || '';
       saveKeys({ groq: groqVal, openrouter: orVal });
-      const nowArmed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
-      badgeEl.textContent = nowArmed ? 'Fallback Armed' : 'Optional Backup';
-      badgeEl.style.background = nowArmed ? '#78BE20' : '#4E5A47';
+      var armed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
+      badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
+      badgeEl.style.background = armed ? '#78BE20' : '#4E5A47';
       statusEl.style.display = 'block';
       statusEl.style.background = 'rgba(120,190,32,0.22)';
       statusEl.style.border = '1px solid #78BE20';
-      statusEl.textContent = nowArmed
+      statusEl.textContent = armed
         ? 'Saved! Coaching Q&A will automatically fail over to Groq/OpenRouter if Gemini hits a rate limit.'
         : 'Cleared fallback keys. Using Google Gemini only.';
     });
@@ -879,7 +864,7 @@
       statusEl.style.background = 'rgba(243,112,33,0.22)';
       statusEl.style.border = '1px solid #F37021';
       statusEl.textContent = 'Testing coach Q&A...';
-      const reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
+      var reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
       if (reply) {
         statusEl.style.background = 'rgba(120,190,32,0.22)';
         statusEl.style.border = '1px solid #78BE20';
@@ -899,7 +884,7 @@
     mountFallbackSettingsCard();
     setInterval(mountFallbackSettingsCard, 800);
     if (typeof MutationObserver !== 'undefined' && document.body) {
-      const observer = new MutationObserver(function () {
+      var observer = new MutationObserver(function () {
         mountFallbackSettingsCard();
       });
       observer.observe(document.body, { childList: true, subtree: true });
