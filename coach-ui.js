@@ -5,7 +5,6 @@
   let isOpen = false;
   let isTvView = false;
   let voiceHooked = false;
-  let videoReady = false;
   let isSpeaking = false;
 
   const POSE_GUIDES = [
@@ -204,7 +203,7 @@
       }
       #coach-talk-video {
         opacity: 0;
-        transition: opacity 0.18s ease-in-out;
+        transition: opacity 0.16s ease-in-out;
         pointer-events: none;
         z-index: 2;
       }
@@ -421,11 +420,36 @@
     document.head.appendChild(style);
   }
 
+  function startTalkVideo() {
+    const video = document.getElementById('coach-talk-video');
+    if (!video) return;
+    video.classList.add('active');
+    if (video.paused) {
+      const p = video.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          video.muted = true;
+          video.play().catch(() => {
+            video.classList.remove('active');
+          });
+        });
+      }
+    }
+  }
+
+  function stopTalkVideo() {
+    const video = document.getElementById('coach-talk-video');
+    if (!video) return;
+    video.classList.remove('active');
+    try {
+      video.pause();
+    } catch (e) {}
+  }
+
   function setSpeakingVisuals(active, level) {
     const wrap = document.getElementById('coach-stage-wrap');
     const card = document.getElementById('coach-portrait-card');
     const statusText = document.getElementById('coach-status-text');
-    const video = document.getElementById('coach-talk-video');
     const clamped = Math.max(0, Math.min(1, Number(level) || 0));
 
     if (active) {
@@ -433,12 +457,7 @@
         isSpeaking = true;
         if (wrap) wrap.classList.add('speaking');
         if (statusText) statusText.textContent = 'Coach Speaking...';
-        if (video && videoReady) {
-          video.classList.add('active');
-          if (video.paused) {
-            video.play().catch(() => {});
-          }
-        }
+        startTalkVideo();
       }
       if (card) {
         const scale = 1 + clamped * 0.045;
@@ -454,12 +473,7 @@
         card.style.transform = 'scale(1)';
         card.style.boxShadow = '0 12px 28px rgba(31, 36, 33, 0.16)';
       }
-      if (video && videoReady) {
-        video.classList.remove('active');
-        try {
-          video.pause();
-        } catch (e) {}
-      }
+      stopTalkVideo();
     }
   }
 
@@ -469,11 +483,26 @@
 
     const handleLevel = (level) => {
       const num = Number(level) || 0;
-      setSpeakingVisuals(num > 0.025, num);
+      setSpeakingVisuals(num > 0.02, num);
     };
 
     if (typeof window.FamilyVoice.onAudioLevel === 'function') {
       window.FamilyVoice.onAudioLevel(handleLevel);
+    }
+
+    if (typeof window.FamilyVoice.speak === 'function' && !window.FamilyVoice._videoWrapped) {
+      const origSpeak = window.FamilyVoice.speak.bind(window.FamilyVoice);
+      window.FamilyVoice.speak = function (text, opts) {
+        const safeOpts = Object.assign({}, opts || {});
+        const origEnd = safeOpts.onEnd;
+        setSpeakingVisuals(true, 0.4);
+        safeOpts.onEnd = function () {
+          setSpeakingVisuals(false, 0);
+          if (typeof origEnd === 'function') origEnd();
+        };
+        return origSpeak(text, safeOpts);
+      };
+      window.FamilyVoice._videoWrapped = true;
     }
   }
 
@@ -582,7 +611,7 @@
             <div id="coach-portrait-card">
               <div id="coach-portrait-inner">
                 <img src="./coach-avatar.png" alt="Wellness Coach" onerror="this.style.display='none'"/>
-                <video id="coach-talk-video" src="./coach-talk.mp4" muted loop playsinline preload="auto"></video>
+                <video id="coach-talk-video" src="./coach-talk.mp4" muted loop playsinline webkit-playsinline preload="auto"></video>
               </div>
             </div>
 
@@ -638,11 +667,10 @@
 
     const video = document.getElementById('coach-talk-video');
     if (video) {
-      video.addEventListener('loadeddata', () => {
-        videoReady = true;
-      });
+      video.defaultMuted = true;
+      video.muted = true;
       video.addEventListener('error', () => {
-        videoReady = false;
+        video.classList.remove('active');
       });
     }
 
@@ -727,6 +755,11 @@
     const backdrop = document.getElementById('coach-drawer-backdrop');
     if (backdrop) backdrop.classList.add('open');
     isOpen = true;
+
+    const video = document.getElementById('coach-talk-video');
+    if (video) {
+      try { video.load(); } catch (e) {}
+    }
   }
 
   function closeDrawer() {
