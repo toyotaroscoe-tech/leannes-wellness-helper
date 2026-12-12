@@ -27,9 +27,10 @@
 
   var OPENROUTER_MODELS = [
     'openrouter/free',
-    'qwen/qwen3-next-80b-a3b-instruct:free',
-    'nvidia/nemotron-3-super-120b-a12b:free',
-    'stepfun/step-3.5-flash:free'
+    'meta-llama/muse-ember-1.1:free',
+    'nvidia/nemotron-3-ultra:free',
+    'nvidia/nemotron-3.5-super-vl:free',
+    'google/gemma-4-26b-a4b:free'
   ];
 
   var DEFAULT_ROUTINES = [
@@ -794,7 +795,7 @@
       var c = canvases[i];
       if (c.offsetWidth >= 80 && c.offsetHeight >= 80) {
         var box = c.parentElement || c;
-        if (box.parentElement && box.parentElement.querySelector('img, button')) {
+        if (box.parentElement) {
           var rect = box.parentElement.getBoundingClientRect();
           if (rect.height > 100 && rect.height < 520) {
             return box.parentElement;
@@ -810,67 +811,63 @@
     var stage = findCoachStage();
     if (!stage) return;
 
-    var headerBar = null;
-    var closeBtns = document.querySelectorAll('button');
-    for (var i = 0; i < closeBtns.length; i++) {
-      if (String(closeBtns[i].textContent || '').trim() === 'Close') {
-        var hdr = closeBtns[i].parentElement;
-        while (hdr && hdr !== document.body && hdr.getBoundingClientRect().width < 320) {
-          hdr = hdr.parentElement;
-        }
-        if (hdr && hdr !== document.body) {
-          headerBar = hdr;
-          break;
-        }
-      }
-    }
-
+    // Locate the actual scrollable drawer body (the ancestor with scrollHeight > clientHeight)
     var scrollContainer = null;
     var parent = stage.parentElement;
-    while (parent && parent !== document.body) {
+    while (parent && parent !== document.body && parent !== document.documentElement) {
       var cs = window.getComputedStyle(parent);
       var ovY = cs.overflowY;
-      if (!scrollContainer && (ovY === 'auto' || ovY === 'scroll')) {
+      if ((ovY === 'auto' || ovY === 'scroll') && parent.scrollHeight > parent.clientHeight + 20) {
         scrollContainer = parent;
         break;
-      }
-      if (ovY === 'hidden' || ovY === 'clip') {
-        parent.style.overflow = 'visible';
       }
       parent = parent.parentElement;
     }
 
-    var topOffset = 0;
-    if (headerBar && scrollContainer && scrollContainer.contains(headerBar)) {
-      headerBar.style.position = 'sticky';
-      headerBar.style.top = '0px';
-      headerBar.style.zIndex = '50';
-      topOffset = Math.round(headerBar.getBoundingClientRect().height || 52);
+    // If stage is inside a card/section that sits inside scrollContainer, lift stage to be a direct child of scrollContainer so CSS sticky never unsticks early
+    if (scrollContainer && stage.parentElement !== scrollContainer) {
+      if (!stage.dataset.wcLifted) {
+        stage.dataset.wcLifted = '1';
+        var topWrapper = stage;
+        while (topWrapper.parentElement && topWrapper.parentElement !== scrollContainer) {
+          topWrapper = topWrapper.parentElement;
+        }
+        scrollContainer.insertBefore(stage, topWrapper);
+      }
+    }
+
+    // Ensure no ancestor between stage and body blocks sticky
+    var anc = stage.parentElement;
+    while (anc && anc !== document.body) {
+      if (anc !== scrollContainer) {
+        var acs = window.getComputedStyle(anc);
+        if (acs.overflowY === 'hidden' || acs.overflowY === 'clip') {
+          anc.style.overflow = 'visible';
+        }
+      }
+      anc = anc.parentElement;
     }
 
     stage.style.position = 'sticky';
-    stage.style.top = topOffset + 'px';
+    stage.style.top = '0px';
     stage.style.zIndex = '45';
-    stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.18)';
+    stage.style.boxShadow = '0 8px 18px rgba(15, 23, 42, 0.22)';
 
-    var scroller = scrollContainer || window;
-    if (!stage.dataset.wcScrollBound) {
+    if (scrollContainer && !stage.dataset.wcScrollBound) {
       stage.dataset.wcScrollBound = '1';
-      stage.style.transition = 'height 0.2s ease, max-height 0.2s ease';
-      var onScroll = function () {
-        var scrolled = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
-        if (scrolled > 35) {
+      stage.style.transition = 'height 0.18s ease, max-height 0.18s ease';
+      scrollContainer.addEventListener('scroll', function () {
+        if (scrollContainer.scrollTop > 30) {
           if (!stage.dataset.wcOrigHeight) {
             stage.dataset.wcOrigHeight = stage.style.height || '';
           }
-          stage.style.height = '165px';
-          stage.style.maxHeight = '165px';
+          stage.style.height = '160px';
+          stage.style.maxHeight = '160px';
         } else {
           stage.style.height = stage.dataset.wcOrigHeight || '';
           stage.style.maxHeight = '';
         }
-      };
-      scroller.addEventListener('scroll', onScroll, { passive: true });
+      }, { passive: true });
     }
   }
 
