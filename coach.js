@@ -107,9 +107,9 @@
       const raw = localStorage.getItem(STORAGE_KEYS.MAIN_DATA);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (!gemini && parsed?.apiKey) gemini = cleanKey(parsed.apiKey);
-        if (!groq && parsed?.groqApiKey) groq = cleanKey(parsed.groqApiKey);
-        if (!openrouter && parsed?.openrouterApiKey) openrouter = cleanKey(parsed.openrouterApiKey);
+        if (!gemini && parsed && parsed.apiKey) gemini = cleanKey(parsed.apiKey);
+        if (!groq && parsed && parsed.groqApiKey) groq = cleanKey(parsed.groqApiKey);
+        if (!openrouter && parsed && parsed.openrouterApiKey) openrouter = cleanKey(parsed.openrouterApiKey);
       }
     } catch (e) {}
 
@@ -120,7 +120,7 @@
     if (gemini !== undefined) {
       const k = cleanKey(gemini);
       localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, k);
-      if (window.FamilyVoice?.setApiKey) {
+      if (window.FamilyVoice && typeof window.FamilyVoice.setApiKey === 'function') {
         window.FamilyVoice.setApiKey(k);
       } else if (k.length >= 15) {
         localStorage.setItem(STORAGE_KEYS.USE_GEMINI, 'true');
@@ -460,13 +460,15 @@
 
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
-      const err = new Error(errJson?.error?.message || `HTTP ${res.status}`);
+      const err = new Error((errJson && errJson.error && errJson.error.message) || `HTTP ${res.status}`);
       err.status = res.status;
       throw err;
     }
 
     const data = await res.json();
-    const reply = data?.choices?.[0]?.message?.content?.trim();
+    const reply = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
+      ? data.choices[0].message.content.trim()
+      : '';
     return reply ? reply.replace(/\*+/g, '') : null;
   }
 
@@ -505,7 +507,7 @@
           });
           if (!res.ok) {
             const errJson = await res.json().catch(() => ({}));
-            const msg = errJson?.error?.message || `HTTP ${res.status}`;
+            const msg = (errJson && errJson.error && errJson.error.message) || `HTTP ${res.status}`;
             if (isRateLimitError(res.status, msg)) {
               state.geminiCooldownUntil = Date.now() + 60000;
               break;
@@ -513,7 +515,9 @@
             continue;
           }
           const data = await res.json();
-          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          const reply = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text
+            ? data.candidates[0].content.parts[0].text.trim()
+            : '';
           if (reply) {
             state.lastProvider = { provider: 'Google Gemini', model, fallbackUsed: false };
             return reply.replace(/\*+/g, '');
@@ -578,7 +582,9 @@
         });
         if (res.ok) {
           const data = await res.json();
-          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          const reply = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text
+            ? data.candidates[0].content.parts[0].text.trim()
+            : '';
           if (reply) {
             state.geminiCooldownUntil = 0;
             state.lastProvider = { provider: 'Google Gemini', model, fallbackUsed: false };
@@ -703,12 +709,12 @@
     };
 
     rec.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      const transcript = (event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || '';
       if (!transcript) return;
       if (state.wakeWordEnabled && !state.activeRoutine) {
         const lower = transcript.toLowerCase();
         if (lower.includes('hey coach') || lower.includes('hi coach') || lower.includes('okay coach')) {
-          const stripped = transcript.replace(/^(hey|hi|okay|ok)\s+coach[,.\s]*/i, '').trim();
+          const stripped = transcript.replace(/^(hey|hi|okay|ok)\s+coach[.,\s]*/i, '').trim();
           if (window.CoachUI && typeof window.CoachUI.openDrawer === 'function') {
             window.CoachUI.openDrawer();
           }
@@ -783,7 +789,8 @@
   function mountFallbackSettingsCard() {
     if (document.getElementById('wc-fallback-settings-card')) return;
     const buttons = Array.from(document.querySelectorAll('button'));
-    const saveKeyBtn = buttons.find((b) => /save api key/i.test(b.textContent || ''));
+    const saveKeyBtn = buttons.find((b) => /save/i.test(b.textContent || '') && b.closest('#coach-drawer, .coach-drawer, [class*="coach"]'))
+      || buttons.find((b) => /save api key/i.test(b.textContent || ''));
     const anchor = saveKeyBtn ? saveKeyBtn.parentElement : null;
     if (!anchor) return;
 
@@ -822,46 +829,54 @@
     const statusEl = card.querySelector('#wc-fb-status');
     const badgeEl = card.querySelector('#wc-fb-badge');
 
-    card.querySelector('#wc-save-fb-btn')?.addEventListener('click', () => {
-      const groqVal = card.querySelector('#wc-groq-key-input')?.value || '';
-      const orVal = card.querySelector('#wc-or-key-input')?.value || '';
-      saveKeys({ groq: groqVal, openrouter: orVal });
-      const armed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
-      if (badgeEl) {
-        badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
-        badgeEl.style.background = armed ? '#78BE20' : '#4E5A47';
-      }
-      if (statusEl) {
-        statusEl.style.display = 'block';
-        statusEl.style.background = 'rgba(120,190,32,0.22)';
-        statusEl.style.border = '1px solid #78BE20';
-        statusEl.textContent = armed
-          ? 'Saved! Coaching Q&A will automatically fail over if Gemini hits a rate limit.'
-          : 'Cleared fallback keys. Using Google Gemini only.';
-      }
-    });
-
-    card.querySelector('#wc-test-fb-btn')?.addEventListener('click', async () => {
-      if (statusEl) {
-        statusEl.style.display = 'block';
-        statusEl.style.background = 'rgba(243,112,33,0.22)';
-        statusEl.style.border = '1px solid #F37021';
-        statusEl.textContent = 'Testing coach Q&A...';
-      }
-      const reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
-      if (statusEl) {
-        if (reply) {
+    const saveBtn = card.querySelector('#wc-save-fb-btn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const groqInput = card.querySelector('#wc-groq-key-input');
+        const orInput = card.querySelector('#wc-or-key-input');
+        const groqVal = groqInput ? groqInput.value : '';
+        const orVal = orInput ? orInput.value : '';
+        saveKeys({ groq: groqVal, openrouter: orVal });
+        const armed = Boolean(cleanKey(groqVal) || cleanKey(orVal));
+        if (badgeEl) {
+          badgeEl.textContent = armed ? 'Fallback Armed' : 'Optional Backup';
+          badgeEl.style.background = armed ? '#78BE20' : '#4E5A47';
+        }
+        if (statusEl) {
+          statusEl.style.display = 'block';
           statusEl.style.background = 'rgba(120,190,32,0.22)';
           statusEl.style.border = '1px solid #78BE20';
-          statusEl.textContent = `Connected via ${state.lastProvider.provider} (${state.lastProvider.model}): "${reply}"`;
-          speak(reply);
-        } else {
-          statusEl.style.background = 'rgba(220,38,38,0.22)';
-          statusEl.style.border = '1px solid #F87171';
-          statusEl.textContent = 'No response received. Check your Gemini, Groq, or OpenRouter API key above.';
+          statusEl.textContent = armed
+            ? 'Saved! Coaching Q&A will automatically fail over if Gemini hits a rate limit.'
+            : 'Cleared fallback keys. Using Google Gemini only.';
         }
-      }
-    });
+      });
+    }
+
+    const testBtn = card.querySelector('#wc-test-fb-btn');
+    if (testBtn) {
+      testBtn.addEventListener('click', async () => {
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          statusEl.style.background = 'rgba(243,112,33,0.22)';
+          statusEl.style.border = '1px solid #F37021';
+          statusEl.textContent = 'Testing coach Q&A...';
+        }
+        const reply = await askGeminiCoach('Give me a warm, one-sentence wellness encouragement for today.');
+        if (statusEl) {
+          if (reply) {
+            statusEl.style.background = 'rgba(120,190,32,0.22)';
+            statusEl.style.border = '1px solid #78BE20';
+            statusEl.textContent = `Connected via ${state.lastProvider.provider} (${state.lastProvider.model}): "${reply}"`;
+            speak(reply);
+          } else {
+            statusEl.style.background = 'rgba(220,38,38,0.22)';
+            statusEl.style.border = '1px solid #F87171';
+            statusEl.textContent = 'No response received. Check your Gemini, Groq, or OpenRouter API key above.';
+          }
+        }
+      });
+    }
   }
 
   window.WellnessCoach = {
