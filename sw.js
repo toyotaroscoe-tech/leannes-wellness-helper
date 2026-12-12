@@ -1,4 +1,4 @@
-const CACHE_NAME = 'leanne-wellness-v14';
+const CACHE_NAME = 'leanne-wellness-v15';
 const ASSETS = [
   './',
   './index.html',
@@ -44,12 +44,26 @@ self.addEventListener('fetch', (event) => {
   const isThreeCdn = url.origin === 'https://esm.sh' && url.pathname.includes('three@0.160.0');
   if (!isLocal && !isThreeCdn) return;
 
-  const isHeavyStatic = isLocal && /\.(glb|fbx|png|svg|jpg|jpeg|webp)$/i.test(url.pathname);
+  const isHeavyStatic = /\.(glb|fbx|png|svg)$/i.test(url.pathname);
+
+  if (isHeavyStatic) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (response && (response.status === 200 || response.type === 'opaque')) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cached) => {
-      if (isHeavyStatic && cached) return cached;
-
       const networkFetch = fetch(event.request)
         .then((response) => {
           if (response && (response.status === 200 || response.type === 'opaque')) {

@@ -8,6 +8,14 @@
   let stageMounted = false;
   let voiceHooked = false;
 
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function injectStyles() {
     if (document.getElementById('coach-ui-styles')) return;
     const style = document.createElement('style');
@@ -16,7 +24,7 @@
       #coach-fab {
         position: fixed;
         right: 18px;
-        bottom: 18px;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
         z-index: 9000;
         display: flex;
         align-items: center;
@@ -67,26 +75,30 @@
         max-width: 100vw;
         width: 100vw;
         height: 100vh;
-        max-height: 100vh;
+        height: 100dvh;
+        max-height: 100dvh;
         border-radius: 0;
       }
       .coach-topbar {
         background: #F37021;
         color: #FFFFFF;
-        padding: 12px 16px;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         border-bottom: 4px solid #78BE20;
+        gap: 8px;
       }
       .coach-topbar-title {
         font-weight: 800;
         font-size: 1.05rem;
+        white-space: nowrap;
       }
       .coach-topbar-actions {
         display: flex;
         gap: 6px;
         flex-wrap: wrap;
+        justify-content: flex-end;
       }
       .coach-pill-btn {
         background: rgba(255,255,255,0.2);
@@ -99,7 +111,7 @@
         cursor: pointer;
       }
       .coach-body {
-        padding: 14px 16px 24px;
+        padding: 14px 16px calc(24px + env(safe-area-inset-bottom, 0px));
         overflow-y: auto;
         flex: 1;
       }
@@ -112,15 +124,20 @@
       #coach-stage-wrap {
         position: relative;
         width: 100%;
-        height: 260px;
+        height: clamp(270px, 44vh, 370px);
         background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EAE6DC 100%);
         border-radius: 18px;
-        border: 1px solid #E0DDD4;
+        border: 2px solid #E0DDD4;
         overflow: hidden;
         margin-bottom: 12px;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      }
+      #coach-stage-wrap.speaking {
+        border-color: #78BE20;
+        box-shadow: 0 0 0 3px rgba(120, 190, 32, 0.22);
       }
       #coach-drawer.tv-mode #coach-stage-wrap {
-        height: calc(100vh - 95px);
+        height: calc(100dvh - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
         margin-bottom: 0;
       }
       #coach-2d-stage {
@@ -156,10 +173,12 @@
         font-size: 0.82rem;
         color: #4E5450;
         font-weight: 700;
-        background: rgba(255, 255, 255, 0.82);
+        background: rgba(255, 255, 255, 0.88);
         padding: 4px 12px;
         border-radius: 999px;
         border: 1px solid #E0DDD4;
+        max-width: 88%;
+        text-align: center;
       }
       #coach-3d-canvas-host {
         position: absolute;
@@ -167,33 +186,81 @@
         z-index: 1;
         display: none;
       }
-      .coach-mode-strip {
+      .coach-stage-toolbar {
         position: absolute;
         top: 10px;
         left: 10px;
-        z-index: 5;
-      }
-      .coach-cam-strip {
-        position: absolute;
-        top: 10px;
         right: 10px;
         z-index: 5;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 6px;
+        flex-wrap: wrap;
+        pointer-events: none;
+      }
+      .coach-stage-toolbar > * {
+        pointer-events: auto;
+      }
+      .coach-cam-strip {
         display: none;
         gap: 6px;
+        flex-wrap: wrap;
       }
       .coach-cam-btn {
-        background: rgba(31, 36, 33, 0.76);
+        background: rgba(31, 36, 33, 0.78);
         color: #FFFFFF;
         border: 1px solid rgba(255,255,255,0.3);
         border-radius: 999px;
-        padding: 5px 11px;
-        font-size: 0.74rem;
+        padding: 5px 10px;
+        font-size: 0.72rem;
         font-weight: 700;
         cursor: pointer;
+        white-space: nowrap;
       }
       .coach-cam-btn.accent {
         background: #F37021;
         border-color: #FFFFFF;
+      }
+      #coach-stage-hud {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        z-index: 5;
+        display: none;
+        background: rgba(24, 28, 25, 0.84);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        color: #FFFFFF;
+        border-radius: 12px;
+        padding: 8px 12px;
+      }
+      .coach-hud-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 0.82rem;
+        font-weight: 700;
+      }
+      #coach-hud-timer {
+        font-variant-numeric: tabular-nums;
+        font-weight: 800;
+        color: #9EE640;
+      }
+      .coach-hud-track {
+        height: 4px;
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 6px;
+      }
+      #coach-hud-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #F37021, #78BE20);
+        transition: width 0.25s ease;
       }
       .coach-card {
         background: #FFFFFF;
@@ -272,6 +339,7 @@
       }
       .coach-input-row input {
         flex: 1;
+        min-width: 0;
         margin: 0;
         padding: 9px 11px;
         border-radius: 10px;
@@ -294,12 +362,18 @@
   function hookVoiceLevel() {
     if (voiceHooked || !window.FamilyVoice || typeof window.FamilyVoice.onAudioLevel !== 'function') return;
     voiceHooked = true;
-    window.FamilyVoice.onAudioLevel(function (level) {
+    window.FamilyVoice.onAudioLevel((level) => {
+      const clamped = Math.max(0, Math.min(1, Number(level) || 0));
+      const speaking = clamped > 0.02;
+
+      const wrap = document.getElementById('coach-stage-wrap');
+      if (wrap) wrap.classList.toggle('speaking', speaking);
+
       const ring = document.getElementById('coach-2d-ring');
       const status = document.getElementById('coach-2d-status');
       if (!ring || is3dView) return;
-      const clamped = Math.max(0, Math.min(1, Number(level) || 0));
-      if (clamped > 0.02) {
+
+      if (speaking) {
         const scale = 1 + clamped * 0.12;
         const glow = Math.round(18 + clamped * 28);
         ring.style.transform = `scale(${scale.toFixed(3)})`;
@@ -319,7 +393,7 @@
       <div class="coach-card" style="margin-bottom:0; border:1.5px solid #F37021;">
         <div style="font-weight:800; font-size:0.92rem; color:#D95B10; margin-bottom:6px;">Gemini API Key (Unlocks Warm AI Voice)</div>
         <div style="display:flex; gap:6px; margin-bottom:10px;">
-          <input type="password" id="coach-drawer-apikey" value="${savedKey.replace(/"/g, '&quot;')}" placeholder="Paste AIza... Gemini key" style="flex:1; margin:0; padding:8px 10px; border-radius:10px; border:1px solid #DCD9D0; font-size:0.86rem;" />
+          <input type="password" id="coach-drawer-apikey" value="${esc(savedKey)}" placeholder="Paste AIza... Gemini key" style="flex:1; min-width:0; margin:0; padding:8px 10px; border-radius:10px; border:1px solid #DCD9D0; font-size:0.86rem;" />
           <button type="button" id="coach-drawer-savekey" class="coach-ctrl primary" style="flex:0 0 auto; padding:8px 14px;">Save</button>
         </div>
         <div id="coach-familyvoice-mount"></div>
@@ -331,7 +405,9 @@
       saveBtn.addEventListener('click', () => {
         const val = (document.getElementById('coach-drawer-apikey')?.value || '').trim();
         localStorage.setItem('gemini_api_key', val);
-        localStorage.setItem('family_app_use_gemini_voice', 'true');
+        if (val) {
+          localStorage.setItem('family_app_use_gemini_voice', 'true');
+        }
         try {
           const raw = localStorage.getItem('leanne_wellness_data_v1');
           if (raw) {
@@ -341,7 +417,9 @@
           }
         } catch (e) {}
         saveBtn.textContent = 'Saved!';
-        setTimeout(() => { renderVoiceAndKeyPanel(wrap); }, 500);
+        setTimeout(() => {
+          if (document.body.contains(wrap)) renderVoiceAndKeyPanel(wrap);
+        }, 700);
       });
     }
 
@@ -368,7 +446,7 @@
     });
 
     backdrop.innerHTML = `
-      <div id="coach-drawer" role="dialog" aria-label="Wellness Coach">
+      <div id="coach-drawer">
         <div class="coach-topbar">
           <div class="coach-topbar-title">Wellness Coach</div>
           <div class="coach-topbar-actions">
@@ -379,35 +457,39 @@
           </div>
         </div>
         <div class="coach-body">
-          <div>
-            <div id="coach-stage-wrap">
-              <div class="coach-mode-strip">
-                <button type="button" class="coach-cam-btn accent" id="coach-toggle-3d-btn">3D Demo View</button>
-              </div>
+          <div id="coach-stage-wrap">
+            <div class="coach-stage-toolbar">
+              <button type="button" class="coach-cam-btn accent" id="coach-toggle-3d-btn">3D Demo View</button>
               <div class="coach-cam-strip" id="coach-cam-strip">
                 <button type="button" class="coach-cam-btn" id="coach-cam-full">Full Body</button>
                 <button type="button" class="coach-cam-btn" id="coach-cam-meet">Close-Up</button>
               </div>
-              <div id="coach-2d-stage">
-                <div id="coach-2d-ring">
-                  <img src="./coach-avatar.png" alt="Wellness Coach Portrait" />
-                </div>
-                <div id="coach-2d-status">2D Studio &bull; Ready</div>
-              </div>
-              <div id="coach-3d-canvas-host"></div>
             </div>
-            <div id="coach-voice-picker-wrap" style="display:none; margin-bottom:12px;"></div>
+            <div id="coach-2d-stage">
+              <div id="coach-2d-ring">
+                <img src="./coach-avatar.png" alt="Wellness Coach" onerror="this.style.display='none'"/>
+              </div>
+              <div id="coach-2d-status">2D Studio &bull; Ready</div>
+            </div>
+            <div id="coach-3d-canvas-host"></div>
+            <div id="coach-stage-hud">
+              <div class="coach-hud-row">
+                <span id="coach-hud-step">Step</span>
+                <span id="coach-hud-timer">0:40</span>
+              </div>
+              <div class="coach-hud-track"><div id="coach-hud-fill"></div></div>
+            </div>
           </div>
 
-          <div>
-            <div class="coach-card" id="coach-active-card" style="display:none;">
+          <div id="coach-side-panel">
+            <div id="coach-voice-picker-wrap" style="display:none; margin-bottom:12px;"></div>
+
+            <div id="coach-active-card" class="coach-card" style="display:none;">
               <div style="display:flex; justify-content:space-between; align-items:center;">
-                <div>
-                  <strong id="coach-step-title" style="color:#F37021; font-size:1rem;">Step</strong>
-                  <div id="coach-step-sub" style="font-size:0.84rem; color:#4E5450; margin-top:2px;"></div>
-                </div>
-                <div id="coach-timer-display" style="font-size:1.7rem; font-weight:800; color:#78BE20;">0:40</div>
+                <strong id="coach-step-title" style="color:#D95B10; font-size:1rem;">Step</strong>
+                <span id="coach-timer-display" style="font-weight:800; font-size:1.15rem; color:#78BE20;">0:40</span>
               </div>
+              <div id="coach-step-sub" style="font-size:0.84rem; color:#666B68; margin-top:4px;"></div>
               <div class="coach-controls-row">
                 <button type="button" class="coach-ctrl" id="coach-prev-btn">&larr; Prev</button>
                 <button type="button" class="coach-ctrl primary" id="coach-playpause-btn">Pause</button>
@@ -416,19 +498,19 @@
               </div>
             </div>
 
-            <div class="coach-card" id="coach-routines-card">
-              <div style="font-weight:800; font-size:0.95rem; margin-bottom:8px; color:#1F2421;">Guided Movement Routines</div>
+            <div id="coach-routines-card" class="coach-card">
+              <div style="font-weight:800; font-size:0.95rem; margin-bottom:8px;">Guided Movement Routines</div>
               <div id="coach-routine-list"></div>
             </div>
 
-            <div class="coach-card">
-              <div style="font-weight:800; font-size:0.9rem; margin-bottom:6px; color:#1F2421;">Ask Coach or Log by Voice</div>
+            <div class="coach-card" style="margin-bottom:0;">
+              <div style="font-weight:800; font-size:0.92rem; margin-bottom:6px;">Ask Coach or Log by Voice</div>
               <div id="coach-chat-log">
                 <div class="coach-msg coach">Hi! Pick a gentle routine above, or ask me a wellness question anytime.</div>
               </div>
               <div class="coach-input-row">
                 <button type="button" class="coach-icon-btn" id="coach-mic-btn" title="Speak">&#127908;</button>
-                <input type="text" id="coach-text-input" placeholder="e.g., Log my vitamins, or Next..." />
+                <input type="text" id="coach-text-input" placeholder="Ask a question or say 'log water'..." />
                 <button type="button" class="coach-icon-btn" id="coach-send-btn">Send</button>
               </div>
             </div>
@@ -508,13 +590,15 @@
     const routines = coachApi.getAllRoutines();
     listEl.innerHTML = routines.map((r) => {
       const mins = Math.max(1, Math.round(r.steps.reduce((s, x) => s + (Number(x.duration) || 40), 0) / 60));
-      return `<button type="button" class="coach-routine-btn" data-routine-id="${r.id}">
-        <div>
-          <div style="font-weight:700; font-size:0.92rem; color:#1F2421;">${r.title}</div>
-          <div style="font-size:0.78rem; color:#666B68;">${r.category} &bull; ~${mins} min</div>
-        </div>
-        <span style="color:#F37021; font-weight:800;">Start &rarr;</span>
-      </button>`;
+      return `
+        <button type="button" class="coach-routine-btn" data-routine-id="${esc(r.id)}">
+          <div>
+            <div style="font-weight:700; font-size:0.92rem; color:#1F2421;">${esc(r.title)}</div>
+            <div style="font-size:0.78rem; color:#666B68;">${esc(r.category)} &bull; ~${mins} min</div>
+          </div>
+          <span style="color:#F37021; font-weight:800;">Start &rarr;</span>
+        </button>
+      `;
     }).join('');
 
     listEl.querySelectorAll('.coach-routine-btn').forEach((btn) => {
@@ -545,7 +629,6 @@
         preset: 'full',
         onFallback: () => {
           set3dMode(false);
-          if (status) status.textContent = '2D Studio Ready';
         }
       });
       if (ok) {
@@ -553,7 +636,6 @@
         return true;
       }
     }
-    if (status) status.textContent = '2D Studio Ready';
     return false;
   }
 
@@ -572,14 +654,17 @@
         if (stage2d) stage2d.style.display = 'flex';
         if (camStrip) camStrip.style.display = 'none';
         if (toggleBtn) toggleBtn.textContent = '3D Demo View';
+        if (window.Coach3D && typeof window.Coach3D.setStageVisible === 'function') {
+          window.Coach3D.setStageVisible(false);
+        }
         return;
       }
       is3dView = true;
       if (stage2d) stage2d.style.display = 'none';
       if (camStrip) camStrip.style.display = 'flex';
       if (toggleBtn) toggleBtn.textContent = '2D Portrait';
-      if (window.Coach3D && typeof window.Coach3D.resize === 'function') {
-        setTimeout(() => window.Coach3D.resize(), 40);
+      if (window.Coach3D && typeof window.Coach3D.setStageVisible === 'function') {
+        window.Coach3D.setStageVisible(isOpen);
       }
     } else {
       is3dView = false;
@@ -587,6 +672,9 @@
       if (stage2d) stage2d.style.display = 'flex';
       if (camStrip) camStrip.style.display = 'none';
       if (toggleBtn) toggleBtn.textContent = '3D Demo View';
+      if (window.Coach3D && typeof window.Coach3D.setStageVisible === 'function') {
+        window.Coach3D.setStageVisible(false);
+      }
     }
   }
 
@@ -607,6 +695,9 @@
     const backdrop = document.getElementById('coach-drawer-backdrop');
     if (backdrop) backdrop.classList.remove('open');
     isOpen = false;
+    if (window.Coach3D && typeof window.Coach3D.setStageVisible === 'function') {
+      window.Coach3D.setStageVisible(false);
+    }
   }
 
   function toggleTvView() {
@@ -621,11 +712,14 @@
     window.dispatchEvent(new Event('resize'));
   }
 
+  let lastHapticKey = '';
+
   function updateSession(info) {
     const activeCard = document.getElementById('coach-active-card');
     const routinesCard = document.getElementById('coach-routines-card');
     const wakeBtn = document.getElementById('coach-wakeword-btn');
     const micBtn = document.getElementById('coach-mic-btn');
+    const hud = document.getElementById('coach-stage-hud');
 
     if (wakeBtn) {
       wakeBtn.textContent = info.wakeWordEnabled ? 'Hey Coach: On' : 'Hey Coach: Off';
@@ -639,16 +733,37 @@
     if (info.routine && info.step) {
       activeCard.style.display = 'block';
       routinesCard.style.display = 'none';
-      document.getElementById('coach-step-title').textContent =
-        `Step ${info.stepIndex + 1}/${info.totalSteps}: ${info.step.name}`;
-      document.getElementById('coach-step-sub').textContent = info.step.cue || '';
+      const stepLabel = `Step ${info.stepIndex + 1}/${info.totalSteps}: ${info.step.name}`;
       const mins = Math.floor(info.secondsLeft / 60);
       const secs = String(info.secondsLeft % 60).padStart(2, '0');
-      document.getElementById('coach-timer-display').textContent = `${mins}:${secs}`;
+      const clockText = `${mins}:${secs}`;
+
+      document.getElementById('coach-step-title').textContent = stepLabel;
+      document.getElementById('coach-step-sub').textContent = info.step.cue || '';
+      document.getElementById('coach-timer-display').textContent = clockText;
       document.getElementById('coach-playpause-btn').textContent = info.isRunning ? 'Pause' : 'Resume';
+
+      if (hud) {
+        hud.style.display = 'block';
+        document.getElementById('coach-hud-step').textContent = stepLabel;
+        document.getElementById('coach-hud-timer').textContent = clockText;
+        const dur = Math.max(1, Number(info.step.duration) || 40);
+        const pct = Math.max(0, Math.min(100, ((dur - info.secondsLeft) / dur) * 100));
+        document.getElementById('coach-hud-fill').style.width = pct.toFixed(1) + '%';
+      }
+
+      const key = `${info.routine.id}:${info.stepIndex}`;
+      if (key !== lastHapticKey) {
+        lastHapticKey = key;
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (e) {}
+        }
+      }
     } else {
+      lastHapticKey = '';
       activeCard.style.display = 'none';
       routinesCard.style.display = 'block';
+      if (hud) hud.style.display = 'none';
     }
   }
 
