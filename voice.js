@@ -10,6 +10,21 @@
   const STORAGE_KEY_USE_GEMINI = 'family_app_use_gemini_voice';
   const STORAGE_KEY_RATE = 'family_app_voice_rate';
 
+  // Auto-save Gemini API key if passed via ?key=AIza... so Leanne never has to type it on her phone
+  try {
+    const params = new URLSearchParams(global.location.search);
+    const urlKey = (params.get('key') || params.get('apikey') || '').trim();
+    if (urlKey.startsWith('AIza')) {
+      localStorage.setItem('gemini_api_key', urlKey);
+      localStorage.setItem(STORAGE_KEY_USE_GEMINI, 'true');
+      params.delete('key');
+      params.delete('apikey');
+      const cleanSearch = params.toString();
+      const cleanUrl = global.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + global.location.hash;
+      global.history.replaceState({}, '', cleanUrl);
+    }
+  } catch (_) {}
+
   const GEMINI_VOICES = [
     { id: 'Aoede', label: 'Aoede (Warm & Encouraging)' },
     { id: 'Kore', label: 'Kore (Calm & Steady)' },
@@ -21,11 +36,13 @@
     /Google US English/i,
     /Microsoft Aria Online.*Natural/i,
     /Microsoft Jenny Online.*Natural/i,
-    /Natural/i,
-    /Neural/i,
     /Samantha/i,
     /Ava/i,
     /Google UK English Female/i,
+    /en-us-x-sfg/i,
+    /en-us-x-tpf/i,
+    /Natural/i,
+    /Neural/i,
     /en-US/i,
     /en_US/i
   ];
@@ -67,12 +84,12 @@
 
   function scoreVoice(v) {
     let score = 0;
-    const name = `${v.name || ''} ${v.lang || ''}`;
+    const name = `${v.name || ''} ${v.lang || ''} ${v.voiceURI || ''}`;
     if (/^en[-_]/i.test(v.lang || '')) score += 20;
     PREFERRED_LOCAL_PATTERNS.forEach((rx, idx) => {
       if (rx.test(name)) score += (PREFERRED_LOCAL_PATTERNS.length - idx) * 10;
     });
-    if (v.localService === false) score += 5;
+    if (v.localService === false) score += 8;
     return score;
   }
 
@@ -85,8 +102,8 @@
     if (codeMatch) {
       const code = codeMatch[1].toUpperCase();
       const friendlyCodes = {
-        SFG: 'Voice 1 (Warm)',
-        TPF: 'Voice 2 (Clear)',
+        SFG: 'Voice 1 (Warm Female)',
+        TPF: 'Voice 2 (Clear Female)',
         IOL: 'Voice 3 (Deep)',
         IOMG: 'Voice 4 (Bright)',
         IOM: 'Voice 5 (Steady)',
@@ -159,6 +176,15 @@
       const val = localStorage.getItem(k);
       if (val && val.trim().startsWith('AIza')) return val.trim();
     }
+    try {
+      const raw = localStorage.getItem('leanne_wellness_data_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey.trim().startsWith('AIza')) {
+          return parsed.apiKey.trim();
+        }
+      }
+    } catch (_) {}
     return '';
   }
 
@@ -217,7 +243,7 @@
       const myGen = ++speakGen;
       const voice = getSelectedLocalVoice();
       const rate = Number(opts.rate || localStorage.getItem(STORAGE_KEY_RATE) || 0.96);
-      const pitch = Number(opts.pitch || 1.02);
+      const pitch = Number(opts.pitch || 1.03);
 
       try {
         global.speechSynthesis.cancel();
@@ -493,10 +519,10 @@
       const hasKey = Boolean(getApiKey(opts.apiKey));
 
       el.innerHTML = `
-        <div style="background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.25);border-radius:14px;padding:14px;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;">
+        <div style="background:rgba(15,23,42,0.88);border:1px solid rgba(148,163,184,0.25);border-radius:14px;padding:14px;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <strong style="font-size:14px;">Coach &amp; App Voice Settings</strong>
-            <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(101,163,13,0.2);color:#bef264;border:1px solid rgba(101,163,13,0.4);">
+            <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(101,163,13,0.25);color:#bef264;border:1px solid rgba(101,163,13,0.4);">
               ${hasKey ? 'AI Voice + Lip-Sync Ready' : 'Offline Neural Mode'}
             </span>
           </div>
