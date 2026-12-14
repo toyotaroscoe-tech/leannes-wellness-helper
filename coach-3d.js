@@ -6,8 +6,6 @@
   const FBX_CDN = 'https://esm.sh/three@0.160.0/examples/jsm/loaders/FBXLoader.js';
   const ENV_CDN = 'https://esm.sh/three@0.160.0/examples/jsm/environments/RoomEnvironment.js';
 
-  const BRAND = { lime: '#78BE20', white: '#FFFFFF', orange: '#F37021' };
-
   let THREE = null;
   let GLTFLoader = null;
   let FBXLoader = null;
@@ -31,8 +29,6 @@
   let camLook = null;
   let camGoalPos = null;
   let camGoalLook = null;
-  let modelCenter = null;
-  let modelHeight = 1.68;
 
   let currentLevel = 0;
   let lastLevelAt = 0;
@@ -46,14 +42,17 @@
 
   let head = null;
   let jaw = null;
-  let feet = [];
-  let restFootY = 0;
-  let restRootY = 0;
 
   const actions = {};
   let activeAction = null;
   let wantedAnim = 'idle';
   let wantedSpeed = 1;
+
+  const CAM_PRESETS = {
+    closeup: { pos: [0, 1.54, 0.72], look: [0, 1.52, 0] },
+    meet:    { pos: [0, 1.38, 1.55], look: [0, 1.34, 0] },
+    full:    { pos: [0, 0.88, 3.35], look: [0, 0.86, 0] }
+  };
 
   const ANIM_FILES = {
     talk: './anims/Talking.fbx',
@@ -90,32 +89,13 @@
   }
 
   function applyCameraPreset(presetName, immediate) {
-    const valid = ['closeup', 'meet', 'full'];
-    activePreset = valid.includes(presetName) ? presetName : 'meet';
+    activePreset = CAM_PRESETS[presetName] ? presetName : 'meet';
     if (!camera || !containerEl) return;
-
-    const h = Math.max(0.5, modelHeight || 1.68);
-    const cx = modelCenter ? modelCenter.x : 0;
-    const cz = modelCenter ? modelCenter.z : 0;
-
-    let targetY = h * 0.80;
-    let dist = h * 0.82;
-    if (activePreset === 'closeup') {
-      targetY = h * 0.89;
-      dist = h * 0.44;
-    } else if (activePreset === 'full') {
-      targetY = h * 0.50;
-      dist = h * 2.15;
-    }
-
+    const p = CAM_PRESETS[activePreset];
     const aspect = Math.max(0.5, containerEl.clientWidth) / Math.max(1, containerEl.clientHeight);
-    if (aspect < 0.85) {
-      dist *= 0.85 / Math.max(0.45, aspect);
-    }
-
-    camGoalPos.set(cx, targetY, cz + dist);
-    camGoalLook.set(cx, targetY * 0.99, cz);
-
+    const narrowScale = aspect < 0.85 ? 0.85 / Math.max(0.45, aspect) : 1;
+    camGoalPos.set(p.pos[0], p.pos[1], p.pos[2] * narrowScale);
+    camGoalLook.set(p.look[0], p.look[1], p.look[2]);
     if (immediate === true) {
       camera.position.copy(camGoalPos);
       camLook.copy(camGoalLook);
@@ -226,41 +206,6 @@
     b.bone.rotateX(x);
   }
 
-  function findBone(root, patterns) {
-    let found = null;
-    root.traverse((obj) => {
-      if (found || !obj.isBone) return;
-      const n = obj.name.toLowerCase().replace(/^mixamorig:?/, '').replace(/[^a-z]/g, '');
-      if (patterns.includes(n)) found = obj;
-    });
-    return found;
-  }
-
-  function findFeet(root) {
-    return [
-      {
-        foot: findBone(root, ['leftfoot', 'footl', 'lfoot', 'jbiplfoot']),
-        toe: findBone(root, ['lefttoebase', 'lefttoe', 'toel', 'toebasel', 'balll', 'jbipltoebase'])
-      },
-      {
-        foot: findBone(root, ['rightfoot', 'footr', 'rfoot', 'jbiprfoot']),
-        toe: findBone(root, ['righttoebase', 'righttoe', 'toer', 'toebaser', 'ballr', 'jbiprtoebase'])
-      }
-    ].filter((f) => f.foot);
-  }
-
-  function lowestFootY() {
-    const v = new THREE.Vector3();
-    return Math.min(...feet.map((f) => f.foot.getWorldPosition(v).y));
-  }
-
-  function groundFeet() {
-    if (!feet.length || !modelRoot) return;
-    modelRoot.position.y = restRootY;
-    modelRoot.updateMatrixWorld(true);
-    modelRoot.position.y = restRootY + (restFootY - lowestFootY());
-  }
-
   function stripTranslationTracks(clip) {
     if (!clip || !Array.isArray(clip.tracks)) return clip;
     clip.tracks = clip.tracks.filter((t) => !t.name.endsWith('.position') && !t.name.endsWith('.scale'));
@@ -361,7 +306,6 @@
 
     updateEnvelope(dt);
     applyMouthAndHead();
-    groundFeet();
     updateCamera(dt);
     renderer.render(scene, camera);
   }
@@ -376,7 +320,6 @@
       renderer.dispose();
     }
     renderer = scene = camera = mixer = modelRoot = activeAction = head = jaw = resizeObserver = null;
-    feet = [];
     morphTargets.length = 0;
     for (const key of Object.keys(actions)) delete actions[key];
   }
@@ -435,7 +378,6 @@
     camLook = new THREE.Vector3();
     camGoalPos = new THREE.Vector3();
     camGoalLook = new THREE.Vector3();
-    modelCenter = new THREE.Vector3(0, 0.84, 0);
 
     const addLight = (color, intensity, x, y, z) => {
       const light = new THREE.DirectionalLight(color, intensity);
@@ -482,15 +424,7 @@
     modelRoot.position.y -= scaled.min.y;
     modelRoot.updateMatrixWorld(true);
 
-    const finalBox = new THREE.Box3().setFromObject(modelRoot);
-    modelHeight = Math.max(0.5, finalBox.max.y - finalBox.min.y);
-    modelCenter.set(0, finalBox.min.y + modelHeight * 0.5, 0);
-
-    feet = findFeet(modelRoot);
     scanMorphTargetsAndBones(modelRoot);
-    scene.updateMatrixWorld(true);
-    restRootY = modelRoot.position.y;
-    restFootY = feet.length ? lowestFootY() : 0;
 
     applyCameraPreset(opts.preset || activePreset, true);
     playAnim(wantedAnim, wantedSpeed);
