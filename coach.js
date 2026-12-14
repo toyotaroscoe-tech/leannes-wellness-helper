@@ -1,6 +1,6 @@
 (function () {
-  const HISTORY_KEY = 'wellness_coach_history_v4';
-  const LOGS_KEY = 'wellness_coach_logs_v4';
+  const HISTORY_KEY = 'wellness_coach_history_v6';
+  const LOGS_KEY = 'wellness_coach_logs_v6';
 
   const CLIPS = {
     idle: 'coach-idle.mp4',
@@ -73,7 +73,8 @@
     countdownInterval: null,
     watchdogInterval: null,
     lastVariantIndex: {},
-    cameraMode: 'closeup'
+    cameraMode: 'closeup',
+    tvView: false
   };
 
   function loadJSON(key, fallback) {
@@ -124,7 +125,6 @@
     return null;
   }
 
-  // Dual-buffer video stack: keeps clips pre-decoded and crossfades without reloading or freezing on loop boundaries
   function ensureVideoStack() {
     const stage = findStageContainer();
     if (!stage) return null;
@@ -132,6 +132,7 @@
     if (getComputedStyle(stage).position === 'static') {
       stage.style.position = 'relative';
     }
+    stage.style.overflow = 'hidden';
 
     let stack = stage.querySelector('.coach-video-stack');
     if (!stack) {
@@ -149,14 +150,12 @@
       ].join(';');
       stage.appendChild(stack);
 
-      // Hide any leftover single <video> tag created by older versions
       stage.querySelectorAll(':scope > video').forEach((oldV) => {
         oldV.pause();
         oldV.style.display = 'none';
       });
     }
 
-    // Ensure HUD badge (countdown timer) and camera buttons sit cleanly on top
     stage.querySelectorAll('button').forEach((btn) => {
       btn.style.position = 'relative';
       btn.style.zIndex = '6';
@@ -176,11 +175,11 @@
         'top:12px',
         'right:12px',
         'z-index:7',
-        'background:rgba(17,24,39,0.78)',
+        'background:rgba(17,24,39,0.82)',
         'color:#fff',
         'font-size:12px',
         'font-weight:700',
-        'padding:5px 10px',
+        'padding:5px 11px',
         'border-radius:999px',
         'display:none',
         'align-items:center',
@@ -233,7 +232,6 @@
       'will-change:opacity, transform'
     ].join(';');
 
-    // Manual seamless loop guard: prevents Chrome from freezing on the final frame of short MP4s
     v.addEventListener('ended', () => {
       v.currentTime = 0.02;
       v.play().catch(() => {});
@@ -253,7 +251,6 @@
   }
 
   async function warmVideoBlobs() {
-    // Load idle and talk first so initial motion starts immediately
     const priorityOrder = ['idle', 'talk', 'arms', 'breathe', 'squat'];
     for (const key of priorityOrder) {
       const file = CLIPS[key];
@@ -281,7 +278,6 @@
 
     state.currentClipKey = key;
 
-    // Start playing target immediately without waiting for network reload
     const playPromise = target.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {});
@@ -294,7 +290,6 @@
       } else {
         vid.style.opacity = '0';
         vid.style.zIndex = '1';
-        // Pause non-active clips after crossfade so GPU only decodes 1 video stream at a time
         setTimeout(() => {
           if (state.currentClipKey !== k && !vid.paused) {
             vid.pause();
@@ -327,7 +322,26 @@
     if (img) applyCameraModeToVideo(img, mode);
   }
 
-  // Watchdog keeps active video smoothly playing if browser throttles background frames
+  function toggleTVView(btn) {
+    state.tvView = !state.tvView;
+    const modal = findModalRoot();
+    const stage = findStageContainer();
+    if (!modal || !stage) return;
+
+    if (state.tvView) {
+      modal.dataset.prevStyle = modal.getAttribute('style') || '';
+      stage.dataset.prevStyle = stage.getAttribute('style') || '';
+      modal.style.maxWidth = '96vw';
+      modal.style.width = '96vw';
+      stage.style.height = '62vh';
+      if (btn) btn.textContent = 'Exit TV';
+    } else {
+      modal.setAttribute('style', modal.dataset.prevStyle || '');
+      stage.setAttribute('style', stage.dataset.prevStyle || '');
+      if (btn) btn.textContent = 'TV View';
+    }
+  }
+
   function startPlaybackWatchdog() {
     if (state.watchdogInterval) return;
     state.watchdogInterval = setInterval(() => {
@@ -407,7 +421,6 @@
       if (window.CoachVoice) window.CoachVoice.speak(stepText);
     }
 
-    // Smooth 1-second countdown ticker that never blocks video playback
     state.countdownInterval = setInterval(() => {
       if (!state.activeRoutine) {
         clearInterval(state.countdownInterval);
@@ -446,6 +459,28 @@
     state.remainingSeconds = 0;
     updateTimerBadge(false);
     if (resetClip) setCoachClip('idle');
+  }
+
+  // Ensures the Voice & AI Key Setup drawer stays cleanly stacked in document flow and never overlaps the stage
+  function fixDrawerLayout() {
+    const modal = findModalRoot();
+    const setupHeader = Array.from(modal.querySelectorAll('*')).find(
+      (el) => el.children.length === 0 && /Voice & AI Key Setup/i.test(el.textContent || '')
+    );
+    if (!setupHeader) return;
+
+    const drawerWrapper = setupHeader.closest('div');
+    if (!drawerWrapper) return;
+
+    drawerWrapper.style.position = 'relative';
+    drawerWrapper.style.zIndex = '1';
+    drawerWrapper.style.marginTop = '12px';
+
+    const panel = drawerWrapper.nextElementSibling;
+    if (panel) {
+      panel.style.position = 'relative';
+      panel.style.zIndex = '1';
+    }
   }
 
   function renderRoutinesIfMissing() {
@@ -695,9 +730,36 @@
     });
   }
 
+  function startVoiceRecognition(inputEl, micBtn) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      renderExchange('Voice Mic', 'Voice recognition is not supported in this browser—type your message above instead.');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+
+    if (micBtn) micBtn.style.outline = '2px solid #ef4444';
+    rec.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      if (inputEl) inputEl.value = '';
+      handleUserMessage(transcript);
+    };
+    rec.onerror = () => {
+      if (micBtn) micBtn.style.outline = '';
+    };
+    rec.onend = () => {
+      if (micBtn) micBtn.style.outline = '';
+    };
+    rec.start();
+  }
+
   function bindAll() {
     renderRoutinesIfMissing();
     ensureVideoStack();
+    fixDrawerLayout();
     populateVoiceDropdown();
 
     const modal = findModalRoot();
@@ -728,17 +790,34 @@
     }
 
     buttons.forEach((btn) => {
-      if (btn.dataset.camBound) return;
       const label = (btn.textContent || '').trim().toLowerCase();
-      if (label === 'jacket') {
-        btn.dataset.camBound = '1';
-        btn.addEventListener('click', () => applyCameraMode('jacket'));
-      } else if (label === 'close-up' || label === 'closeup') {
-        btn.dataset.camBound = '1';
-        btn.addEventListener('click', () => applyCameraMode('closeup'));
-      } else if (label === 'full body') {
-        btn.dataset.camBound = '1';
-        btn.addEventListener('click', () => applyCameraMode('full'));
+      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+
+      if (!btn.dataset.camBound) {
+        if (label === 'jacket') {
+          btn.dataset.camBound = '1';
+          btn.addEventListener('click', () => applyCameraMode('jacket'));
+        } else if (label === 'close-up' || label === 'closeup') {
+          btn.dataset.camBound = '1';
+          btn.addEventListener('click', () => applyCameraMode('closeup'));
+        } else if (label === 'full body') {
+          btn.dataset.camBound = '1';
+          btn.addEventListener('click', () => applyCameraMode('full'));
+        } else if (label === 'tv view' || label === 'exit tv') {
+          btn.dataset.camBound = '1';
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            toggleTVView(btn);
+          });
+        }
+      }
+
+      if (!btn.dataset.micBound && (aria.includes('mic') || aria.includes('voice') || btn.innerHTML.includes('🎤'))) {
+        btn.dataset.micBound = '1';
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          startVoiceRecognition(input, btn);
+        });
       }
     });
 
@@ -763,7 +842,6 @@
 
   async function init() {
     bindAll();
-    // Start idle movement immediately before background blob preloading finishes
     setCoachClip('idle');
     startPlaybackWatchdog();
     warmVideoBlobs();
