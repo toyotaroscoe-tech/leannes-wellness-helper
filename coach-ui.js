@@ -28,13 +28,14 @@
     isSpeaking: false,
     isListening: false,
     audioLevel: 0,
-    smoothedLevel: 0,
     activePoseKey: null,
     stepPaused: false,
     stepHalfwayTimer: null,
     mirrored: false,
     greetedThisSession: false,
-    rafId: null
+    voicePanelOpen: false,
+    tvMode: false,
+    coachRef: null
   };
 
   var dom = {};
@@ -64,10 +65,14 @@
     style.textContent = [
       '@keyframes coachGentleBreathe {',
       '  0%, 100% { transform: scale(1) translateY(0px); }',
-      '  50% { transform: scale(1.016) translateY(-2px); }',
+      '  50% { transform: scale(1.015) translateY(-2px); }',
+      '}',
+      '@keyframes coachSpeakingPulse {',
+      '  0%, 100% { transform: scale(1.005) translateY(0px); }',
+      '  50% { transform: scale(1.022) translateY(-2px); }',
       '}',
       '@keyframes coachEqPulse {',
-      '  0%, 100% { transform: scaleY(0.3); }',
+      '  0%, 100% { transform: scaleY(0.28); }',
       '  50% { transform: scaleY(1); }',
       '}',
       '#coach-floating-trigger {',
@@ -103,7 +108,7 @@
       '#coach-drawer-backdrop.open { display: flex; }',
       '#coach-drawer-panel {',
       '  width: 100%;',
-      '  max-width: 560px;',
+      '  max-width: 580px;',
       '  max-height: 92vh;',
       '  background: #fffaf5;',
       '  border-radius: 22px 22px 0 0;',
@@ -111,10 +116,15 @@
       '  display: flex;',
       '  flex-direction: column;',
       '  overflow: hidden;',
+      '  transition: max-width 0.3s ease, max-height 0.3s ease;',
+      '}',
+      '#coach-drawer-backdrop.tv-mode #coach-drawer-panel {',
+      '  max-width: 96vw;',
+      '  max-height: 96vh;',
       '}',
       '@media (min-width: 640px) {',
       '  #coach-drawer-backdrop { align-items: center; padding: 16px; }',
-      '  #coach-drawer-panel { border-radius: 22px; max-height: 90vh; }',
+      '  #coach-drawer-panel { border-radius: 22px; max-height: 92vh; }',
       '}',
       '#coach-drawer-header {',
       '  background: linear-gradient(135deg, #f37021 0%, #e65c12 100%);',
@@ -130,23 +140,27 @@
       '  padding: 14px;',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 14px;',
+      '  gap: 12px;',
       '}',
       '#coach-stage-wrap {',
       '  position: relative;',
       '  width: 100%;',
-      '  height: 290px;',
+      '  height: 270px;',
       '  border-radius: 18px;',
       '  overflow: hidden;',
       '  background: linear-gradient(180deg, #f1f5f9 0%, #e2e8f0 100%);',
       '  border: 2px solid #e2e8f0;',
       '  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);',
-      '  transition: height 0.45s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.25s ease;',
+      '  transition: height 0.45s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s ease, box-shadow 0.15s ease;',
       '  flex-shrink: 0;',
       '}',
-      '#coach-stage-wrap.mode-full { height: 410px; }',
-      '#coach-stage-wrap.mode-closeup { height: 270px; }',
-      '#coach-stage-wrap.speaking { border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22); }',
+      '#coach-stage-wrap.mode-full { height: 390px; }',
+      '#coach-drawer-backdrop.tv-mode #coach-stage-wrap.mode-full { height: 56vh; }',
+      '#coach-stage-wrap.mode-closeup { height: 250px; }',
+      '#coach-stage-wrap.speaking {',
+      '  border-color: #16a34a;',
+      '  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.28), 0 8px 24px rgba(22, 163, 74, 0.16);',
+      '}',
       '.coach-stage-layer {',
       '  position: absolute;',
       '  inset: 0;',
@@ -158,22 +172,17 @@
       '  animation: coachGentleBreathe 6.5s ease-in-out infinite;',
       '  pointer-events: none;',
       '}',
+      '#coach-stage-wrap.speaking .coach-stage-layer {',
+      '  animation: coachSpeakingPulse 2.4s ease-in-out infinite;',
+      '}',
       '#coach-stage-wrap.mode-closeup .coach-portrait-layer {',
-      '  transform: scale(1.36) translateY(8%);',
+      '  transform: scale(1.34) translateY(8%);',
       '  object-position: center 14%;',
       '}',
       '#coach-stage-wrap.mode-full .coach-full-layer {',
       '  object-fit: contain;',
       '  object-position: center bottom;',
       '  background: #eef2f6;',
-      '}',
-      '#coach-mouth-canvas {',
-      '  position: absolute;',
-      '  inset: 0;',
-      '  width: 100%;',
-      '  height: 100%;',
-      '  pointer-events: none;',
-      '  z-index: 6;',
       '}',
       '#coach-stage-pill {',
       '  position: absolute;',
@@ -183,17 +192,17 @@
       '  display: inline-flex;',
       '  align-items: center;',
       '  gap: 7px;',
-      '  background: rgba(15, 23, 42, 0.78);',
+      '  background: rgba(15, 23, 42, 0.8);',
       '  color: #ffffff;',
-      '  padding: 5px 11px;',
+      '  padding: 5px 12px;',
       '  border-radius: 999px;',
       '  font-size: 12px;',
-      '  font-weight: 600;',
+      '  font-weight: 700;',
       '  backdrop-filter: blur(4px);',
       '}',
       '.coach-eq-bars { display: inline-flex; align-items: center; gap: 2px; height: 12px; }',
-      '.coach-eq-bars span { width: 3px; height: 10px; background: #4ade80; border-radius: 2px; transform: scaleY(0.3); }',
-      '#coach-stage-wrap.speaking .coach-eq-bars span { animation: coachEqPulse 0.45s ease-in-out infinite; }',
+      '.coach-eq-bars span { width: 3px; height: 11px; background: #4ade80; border-radius: 2px; transform: scaleY(0.28); transition: transform 0.06s linear; }',
+      '#coach-stage-wrap.speaking .coach-eq-bars span { animation: coachEqPulse 0.42s ease-in-out infinite; }',
       '#coach-stage-wrap.speaking .coach-eq-bars span:nth-child(2) { animation-delay: 0.12s; }',
       '#coach-stage-wrap.speaking .coach-eq-bars span:nth-child(3) { animation-delay: 0.24s; }',
       '#coach-view-switcher {',
@@ -225,17 +234,76 @@
       '  bottom: 10px;',
       '  left: 10px;',
       '  z-index: 11;',
-      '  background: rgba(22, 101, 52, 0.88);',
+      '  background: rgba(22, 101, 52, 0.9);',
       '  color: #ffffff;',
       '  font-size: 11px;',
-      '  font-weight: 600;',
+      '  font-weight: 700;',
       '  padding: 5px 10px;',
       '  border-radius: 10px;',
       '  display: none;',
       '}',
-      '#coach-form-banner.visible { display: block; }'
+      '#coach-form-banner.visible { display: block; }',
+      '.coach-card {',
+      '  background: #ffffff;',
+      '  border: 1px solid #e2e8f0;',
+      '  border-radius: 16px;',
+      '  padding: 13px;',
+      '  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);',
+      '}',
+      '.coach-card-title {',
+      '  font-size: 13px;',
+      '  font-weight: 800;',
+      '  color: #1e293b;',
+      '  margin-bottom: 8px;',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '}',
+      '.coach-routine-row {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '  gap: 10px;',
+      '  padding: 9px 10px;',
+      '  border-radius: 12px;',
+      '  background: #f8fafc;',
+      '  border: 1px solid #e2e8f0;',
+      '  margin-bottom: 7px;',
+      '}',
+      '.coach-routine-row:last-child { margin-bottom: 0; }',
+      '.coach-btn {',
+      '  border: none;',
+      '  border-radius: 10px;',
+      '  padding: 8px 13px;',
+      '  font-size: 12px;',
+      '  font-weight: 800;',
+      '  cursor: pointer;',
+      '  transition: opacity 0.15s ease, transform 0.12s ease;',
+      '}',
+      '.coach-btn:active { transform: scale(0.98); }',
+      '.coach-btn-orange { background: #f37021; color: #ffffff; }',
+      '.coach-btn-green { background: #16a34a; color: #ffffff; }',
+      '.coach-btn-slate { background: #e2e8f0; color: #1e293b; }',
+      '#coach-reply-box {',
+      '  background: #f0fdf4;',
+      '  border: 1px solid #bbf7d0;',
+      '  color: #14532d;',
+      '  border-radius: 12px;',
+      '  padding: 10px 12px;',
+      '  font-size: 13px;',
+      '  line-height: 1.45;',
+      '  margin-bottom: 8px;',
+      '}'
     ].join('\n');
     document.head.appendChild(style);
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   function buildUI() {
@@ -275,9 +343,8 @@
       '      <img id="coach-portrait-expr" class="coach-stage-layer coach-portrait-layer" src="coach-listen.png" alt="" style="opacity:0;" />',
       '      <img id="coach-full-base" class="coach-stage-layer coach-full-layer" src="coach-full.png" alt="Full Body Coach" style="opacity:0;" />',
       '      <img id="coach-full-pose" class="coach-stage-layer coach-full-layer" src="coach-pose-arms.png" alt="" style="opacity:0;" />',
-      '      <canvas id="coach-mouth-canvas"></canvas>',
       '      <div id="coach-stage-pill">',
-      '        <span class="coach-eq-bars"><span></span><span></span><span></span></span>',
+      '        <span class="coach-eq-bars" id="coach-eq-bars"><span></span><span></span><span></span></span>',
       '        <span id="coach-stage-status">Coach Ready</span>',
       '      </div>',
       '      <div id="coach-form-banner"></div>',
@@ -286,6 +353,29 @@
       '        <button type="button" class="coach-view-btn" data-view="closeup">Close-Up</button>',
       '        <button type="button" class="coach-view-btn" data-view="full">Full Body</button>',
       '      </div>',
+      '    </div>',
+      '    <div id="coach-voice-settings-wrap" style="display:none;">',
+      '      <div id="family-voice-picker-mount"></div>',
+      '    </div>',
+      '    <div id="coach-active-session-card" class="coach-card" style="display:none;background:#fff7ed;border-color:#fdba74;"></div>',
+      '    <div id="coach-chat-card" class="coach-card">',
+      '      <div class="coach-card-title">',
+      '        <span>💬 Ask Coach or Log by Voice</span>',
+      '        <button type="button" id="coach-wake-btn" class="coach-btn coach-btn-slate" style="padding:4px 9px;font-size:11px;">Wake Word: Off</button>',
+      '      </div>',
+      '      <div id="coach-reply-box">Hi Leanne! Ready for a gentle stretch or check-in whenever you are.</div>',
+      '      <div style="display:flex;gap:6px;">',
+      '        <input type="text" id="coach-ask-input" placeholder="Ask a stretch question or say how you feel..." style="flex:1;padding:9px 11px;border-radius:10px;border:1px solid #cbd5e1;font-size:13px;" />',
+      '        <button type="button" id="coach-mic-btn" class="coach-btn coach-btn-slate" title="Speak">🎤</button>',
+      '        <button type="button" id="coach-ask-send-btn" class="coach-btn coach-btn-orange">Send</button>',
+      '      </div>',
+      '    </div>',
+      '    <div id="coach-routines-card" class="coach-card">',
+      '      <div class="coach-card-title">',
+      '        <span>🧘 Guided Movement Routines</span>',
+      '        <span style="font-size:11px;color:#64748b;font-weight:600;">Follow Along</span>',
+      '      </div>',
+      '      <div id="coach-routines-list"></div>',
       '    </div>',
       '    <div id="coach-dynamic-mount"></div>',
       '  </div>',
@@ -302,9 +392,18 @@
     dom.portraitExpr = document.getElementById('coach-portrait-expr');
     dom.fullBase = document.getElementById('coach-full-base');
     dom.fullPose = document.getElementById('coach-full-pose');
-    dom.mouthCanvas = document.getElementById('coach-mouth-canvas');
+    dom.eqBars = document.getElementById('coach-eq-bars');
     dom.status = document.getElementById('coach-stage-status');
     dom.formBanner = document.getElementById('coach-form-banner');
+    dom.voiceWrap = document.getElementById('coach-voice-settings-wrap');
+    dom.voiceMount = document.getElementById('family-voice-picker-mount');
+    dom.sessionCard = document.getElementById('coach-active-session-card');
+    dom.replyBox = document.getElementById('coach-reply-box');
+    dom.askInput = document.getElementById('coach-ask-input');
+    dom.micBtn = document.getElementById('coach-mic-btn');
+    dom.sendBtn = document.getElementById('coach-ask-send-btn');
+    dom.wakeBtn = document.getElementById('coach-wake-btn');
+    dom.routinesList = document.getElementById('coach-routines-list');
     dom.dynamicMount = document.getElementById('coach-dynamic-mount');
     dom.closeBtn = document.getElementById('coach-close-btn');
     dom.tvBtn = document.getElementById('coach-tv-btn');
@@ -315,6 +414,42 @@
         dom.portraitBase.src = 'coach-avatar.png';
       }
     };
+  }
+
+  function renderRoutinesList() {
+    if (!dom.routinesList) return;
+    var coach = state.coachRef || window.WellnessCoach;
+    var routines = (coach && typeof coach.getAllRoutines === 'function') ? coach.getAllRoutines() : [];
+    if (!routines.length) {
+      dom.routinesList.innerHTML = '<div style="font-size:12px;color:#64748b;">Loading routines...</div>';
+      return;
+    }
+
+    dom.routinesList.innerHTML = routines.map(function (r) {
+      var mins = Math.max(1, Math.round((r.steps || []).reduce(function (s, st) { return s + (st.duration || 40); }, 0) / 60));
+      return [
+        '<div class="coach-routine-row">',
+        '  <div>',
+        '    <div style="font-weight:800;font-size:13px;color:#0f172a;">' + escapeHtml(r.title) + '</div>',
+        '    <div style="font-size:11px;color:#64748b;">' + escapeHtml(r.category || 'Gentle') + ' • ' + (r.steps ? r.steps.length : 0) + ' steps (~' + mins + ' min)</div>',
+        '  </div>',
+        '  <button type="button" class="coach-btn coach-btn-green" data-start-routine="' + escapeHtml(r.id) + '">Start</button>',
+        '</div>'
+      ].join('');
+    }).join('');
+  }
+
+  function mountVoiceControls() {
+    if (!dom.voiceMount) return;
+    if (window.FamilyVoice && typeof window.FamilyVoice.renderPicker === 'function') {
+      try {
+        window.FamilyVoice.renderPicker(dom.voiceMount);
+      } catch (e) {}
+    } else if (window.FamilyVoice && typeof window.FamilyVoice.mount === 'function') {
+      try {
+        window.FamilyVoice.mount(dom.voiceMount);
+      } catch (e) {}
+    }
   }
 
   function setViewMode(mode) {
@@ -362,19 +497,19 @@
 
   function classifyPose(text) {
     var t = String(text || '').toLowerCase();
-    if (/squat|chair|knee|calf|leg|march|heel|stand|balance/.test(t)) return 'squat';
-    if (/side|bend|twist|turn|neck|tilt|lean|waist/.test(t)) return 'sidebend';
-    if (/breath|inhale|exhale|calm|relax|rest|heart|belly|pause|cool/.test(t)) return 'breathe';
+    if (/squat|chair|knee|calf|leg|march|heel|stand|balance|hip/.test(t)) return 'squat';
+    if (/side|bend|twist|turn|neck|tilt|lean|waist|spine/.test(t)) return 'sidebend';
+    if (/breath|inhale|exhale|calm|relax|rest|heart|belly|pause|cool|4-7-8/.test(t)) return 'breathe';
     return 'arms';
   }
 
   function onRoutineStep(stepOrTitle, stepText, durationSec) {
     var combined = (typeof stepOrTitle === 'object' && stepOrTitle !== null)
-      ? ((stepOrTitle.title || '') + ' ' + (stepOrTitle.cue || stepOrTitle.text || ''))
+      ? ((stepOrTitle.name || stepOrTitle.title || '') + ' ' + (stepOrTitle.cue || stepOrTitle.anim || ''))
       : ((stepOrTitle || '') + ' ' + (stepText || ''));
     var dur = (typeof stepOrTitle === 'object' && stepOrTitle !== null)
-      ? (Number(stepOrTitle.duration) || 30)
-      : (Number(durationSec) || 30);
+      ? (Number(stepOrTitle.duration) || 35)
+      : (Number(durationSec) || 35);
 
     var poseKey = classifyPose(combined);
     var spec = POSE_MAP[poseKey] || POSE_MAP.arms;
@@ -439,6 +574,64 @@
     if (dom.status) dom.status.textContent = 'Wonderful Job!';
   }
 
+  function updateSession(sessionData) {
+    if (!dom.sessionCard) return;
+    if (!sessionData || !sessionData.routine || !sessionData.step) {
+      if (state.activePoseKey) {
+        onRoutineComplete();
+      }
+      dom.sessionCard.style.display = 'none';
+      return;
+    }
+
+    var step = sessionData.step;
+    var stepNum = (sessionData.stepIndex || 0) + 1;
+    var total = sessionData.totalSteps || 1;
+    var secs = Math.max(0, Number(sessionData.secondsLeft) || 0);
+    var stepKey = sessionData.routine.id + ':' + sessionData.stepIndex;
+
+    if (dom.sessionCard.getAttribute('data-step-key') !== stepKey) {
+      dom.sessionCard.setAttribute('data-step-key', stepKey);
+      onRoutineStep(step);
+    }
+
+    if (sessionData.isRunning) {
+      onRoutinePause(false);
+    } else {
+      onRoutinePause(true);
+    }
+
+    dom.sessionCard.style.display = 'block';
+    dom.sessionCard.innerHTML = [
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">',
+      '  <span style="font-size:11px;font-weight:800;color:#c2410c;text-transform:uppercase;">Step ' + stepNum + ' of ' + total + ' • ' + escapeHtml(sessionData.routine.title) + '</span>',
+      '  <span style="font-size:18px;font-weight:900;color:#ea580c;">' + secs + 's</span>',
+      '</div>',
+      '<div style="font-size:15px;font-weight:800;color:#0f172a;margin-bottom:4px;">' + escapeHtml(step.name) + '</div>',
+      '<div style="font-size:13px;color:#334155;margin-bottom:10px;line-height:1.4;">' + escapeHtml(step.cue) + '</div>',
+      '<div style="display:flex;gap:8px;">',
+      '  <button type="button" class="coach-btn coach-btn-orange" id="coach-session-toggle-btn" style="flex:1;">' + (sessionData.isRunning ? 'Pause' : 'Resume') + '</button>',
+      '  <button type="button" class="coach-btn coach-btn-slate" id="coach-session-next-btn">Next</button>',
+      '  <button type="button" class="coach-btn coach-btn-green" id="coach-session-done-btn">Done</button>',
+      '</div>'
+    ].join('');
+
+    if (dom.wakeBtn) {
+      dom.wakeBtn.textContent = sessionData.wakeWordEnabled ? 'Wake Word: On' : 'Wake Word: Off';
+      dom.wakeBtn.style.background = sessionData.wakeWordEnabled ? '#dcfce7' : '#e2e8f0';
+      dom.wakeBtn.style.color = sessionData.wakeWordEnabled ? '#166534' : '#1e293b';
+    }
+    if (dom.micBtn) {
+      dom.micBtn.style.background = sessionData.isListening ? '#fecaca' : '#e2e8f0';
+    }
+    setListening(sessionData.isListening);
+  }
+
+  function showCoachReply(text) {
+    if (!dom.replyBox) return;
+    dom.replyBox.textContent = String(text || '');
+  }
+
   function setSpeaking(speaking) {
     state.isSpeaking = Boolean(speaking);
     if (!dom.stage) return;
@@ -457,89 +650,31 @@
       applyExpression('listen');
       if (dom.status) dom.status.textContent = 'Listening...';
     } else if (!state.isSpeaking) {
-      applyExpression('smile');
-      if (dom.status) dom.status.textContent = 'Coach Ready';
+      if (state.activePoseKey === 'breathe') {
+        applyExpression('calm');
+      } else {
+        applyExpression('smile');
+      }
+      if (dom.status && !state.activePoseKey) dom.status.textContent = 'Coach Ready';
     }
   }
 
   function setAudioLevel(level) {
-    var num = Number(level) || 0;
-    state.audioLevel = Math.max(0, Math.min(1, num));
-    if (state.audioLevel > 0.04 && !state.isSpeaking) {
-      setSpeaking(true);
-    }
-  }
-
-  function startMouthRenderLoop() {
-    if (state.rafId) return;
-    function tick() {
-      var target = state.isSpeaking ? Math.max(state.audioLevel, 0.12) : 0;
-      var rate = target > state.smoothedLevel ? 0.38 : 0.22;
-      state.smoothedLevel += (target - state.smoothedLevel) * rate;
-
-      if (dom.mouthCanvas) {
-        var rect = dom.stage.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          if (dom.mouthCanvas.width !== Math.round(rect.width) || dom.mouthCanvas.height !== Math.round(rect.height)) {
-            dom.mouthCanvas.width = Math.round(rect.width);
-            dom.mouthCanvas.height = Math.round(rect.height);
-          }
-          var ctx = dom.mouthCanvas.getContext('2d');
-          ctx.clearRect(0, 0, dom.mouthCanvas.width, dom.mouthCanvas.height);
-
-          if (state.smoothedLevel > 0.03) {
-            var w = dom.mouthCanvas.width;
-            var h = dom.mouthCanvas.height;
-            var mx = w * 0.50;
-            var my = h * 0.42;
-            var rx = 11;
-            var ry = 3.2;
-
-            if (state.viewMode === VIEW_MODES.CLOSEUP) {
-              mx = w * 0.50;
-              my = h * 0.53;
-              rx = 16;
-              ry = 5.0;
-            } else if (state.viewMode === VIEW_MODES.FULL) {
-              mx = w * 0.50;
-              my = h * 0.235;
-              rx = 5.5;
-              ry = 1.8;
-            }
-
-            var openAmt = Math.min(1, state.smoothedLevel * 1.45);
-            var curRy = ry * (0.25 + openAmt * 1.35);
-            var curRx = rx * (1.04 - openAmt * 0.14);
-
-            ctx.save();
-            ctx.beginPath();
-            ctx.ellipse(mx, my, curRx, curRy, 0, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(74, 22, 26, ' + (0.42 + openAmt * 0.36).toFixed(2) + ')';
-            ctx.fill();
-
-            if (openAmt > 0.32) {
-              ctx.beginPath();
-              ctx.ellipse(mx, my - curRy * 0.38, curRx * 0.72, curRy * 0.28, 0, 0, Math.PI);
-              ctx.fillStyle = 'rgba(255, 250, 248, ' + (0.45 + openAmt * 0.3).toFixed(2) + ')';
-              ctx.fill();
-            }
-            ctx.restore();
-          }
-        }
+    var num = Math.max(0, Math.min(1, Number(level) || 0));
+    state.audioLevel = num;
+    if (dom.eqBars) {
+      var spans = dom.eqBars.querySelectorAll('span');
+      if (spans.length === 3) {
+        var s1 = Math.max(0.28, Math.min(1, num * 1.4));
+        var s2 = Math.max(0.28, Math.min(1, num * 1.8));
+        var s3 = Math.max(0.28, Math.min(1, num * 1.2));
+        spans[0].style.transform = 'scaleY(' + s1.toFixed(2) + ')';
+        spans[1].style.transform = 'scaleY(' + s2.toFixed(2) + ')';
+        spans[2].style.transform = 'scaleY(' + s3.toFixed(2) + ')';
       }
-      state.rafId = requestAnimationFrame(tick);
     }
-    state.rafId = requestAnimationFrame(tick);
-  }
-
-  function greetOnOpen() {
-    if (state.greetedThisSession) return;
-    state.greetedThisSession = true;
-    var greeting = 'Hi Leanne! Ready for a gentle stretch or check-in whenever you are.';
-    if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
-      try {
-        window.FamilyVoice.speak(greeting);
-      } catch (e) {}
+    if (num > 0.04 && !state.isSpeaking) {
+      setSpeaking(true);
     }
   }
 
@@ -548,11 +683,10 @@
     if (!dom.backdrop) return;
     state.drawerOpen = true;
     dom.backdrop.classList.add('open');
+    renderRoutinesList();
+    mountVoiceControls();
     if (options && options.viewMode) {
       setViewMode(options.viewMode);
-    }
-    if (!options || options.silent !== true) {
-      greetOnOpen();
     }
     try {
       window.dispatchEvent(new CustomEvent('coach-drawer-opened'));
@@ -617,14 +751,106 @@
     }
     if (dom.tvBtn) {
       dom.tvBtn.addEventListener('click', function () {
-        var next = state.viewMode === VIEW_MODES.FULL ? VIEW_MODES.JACKET : VIEW_MODES.FULL;
-        setViewMode(next);
+        state.tvMode = !state.tvMode;
+        dom.backdrop.classList.toggle('tv-mode', state.tvMode);
+        dom.tvBtn.textContent = state.tvMode ? 'Exit TV' : 'TV View';
+        if (state.tvMode) {
+          setViewMode(VIEW_MODES.FULL);
+        }
+      });
+    }
+    if (dom.voiceToggleBtn && dom.voiceWrap) {
+      dom.voiceToggleBtn.addEventListener('click', function () {
+        state.voicePanelOpen = !state.voicePanelOpen;
+        dom.voiceWrap.style.display = state.voicePanelOpen ? 'block' : 'none';
+        if (state.voicePanelOpen) {
+          mountVoiceControls();
+        }
+      });
+    }
+    if (dom.askInput) {
+      dom.askInput.addEventListener('focus', function () {
+        applyExpression('listen');
+      });
+      dom.askInput.addEventListener('blur', function () {
+        if (!state.isListening) applyExpression('smile');
+      });
+      dom.askInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (dom.sendBtn) dom.sendBtn.click();
+        }
+      });
+    }
+    if (dom.sendBtn && dom.askInput) {
+      dom.sendBtn.addEventListener('click', function () {
+        var q = dom.askInput.value.trim();
+        if (!q) return;
+        dom.askInput.value = '';
+        showCoachReply('Thinking...');
+        var coach = state.coachRef || window.WellnessCoach;
+        if (coach && typeof coach.handleVoiceTranscript === 'function') {
+          coach.handleVoiceTranscript(q);
+        }
+      });
+    }
+    if (dom.micBtn) {
+      dom.micBtn.addEventListener('click', function () {
+        var coach = state.coachRef || window.WellnessCoach;
+        if (coach && typeof coach.startListening === 'function') {
+          coach.startListening();
+        }
+      });
+    }
+    if (dom.wakeBtn) {
+      dom.wakeBtn.addEventListener('click', function () {
+        var coach = state.coachRef || window.WellnessCoach;
+        if (coach && typeof coach.toggleWakeWord === 'function') {
+          coach.toggleWakeWord();
+        }
       });
     }
 
+    dom.panel.addEventListener('click', function (e) {
+      var target = e.target;
+      if (!target) return;
+
+      var startId = target.getAttribute('data-start-routine');
+      if (startId) {
+        var coach = state.coachRef || window.WellnessCoach;
+        if (coach && typeof coach.startRoutine === 'function') {
+          coach.startRoutine(startId);
+        }
+        return;
+      }
+
+      if (target.id === 'coach-session-toggle-btn') {
+        var c1 = state.coachRef || window.WellnessCoach;
+        if (c1 && typeof c1.getState === 'function') {
+          if (c1.getState().isRunning) {
+            c1.pauseRoutine();
+          } else {
+            c1.resumeRoutine();
+          }
+        }
+        return;
+      }
+
+      if (target.id === 'coach-session-next-btn') {
+        var c2 = state.coachRef || window.WellnessCoach;
+        if (c2 && typeof c2.nextStep === 'function') c2.nextStep();
+        return;
+      }
+
+      if (target.id === 'coach-session-done-btn') {
+        var c3 = state.coachRef || window.WellnessCoach;
+        if (c3 && typeof c3.stopRoutine === 'function') c3.stopRoutine(true);
+      }
+    });
+
     document.addEventListener('click', function (e) {
       var target = e.target && e.target.closest ? e.target.closest('button, a, [role="button"], .card') : null;
-      if (!target) return;
+      if (!target || dom.panel.contains(target)) return;
       var txt = (target.textContent || '').trim();
       if (/^(Open\s*→|3D Wellness Coach|Wellness Coach|Coach Ready)/i.test(txt) ||
           (target.closest && target.closest('[data-open-coach]'))) {
@@ -633,20 +859,24 @@
     }, true);
   }
 
-  function init() {
-    if (state.initialized) return dom.dynamicMount;
+  function init(coachInstance) {
+    if (coachInstance) state.coachRef = coachInstance;
+    if (state.initialized) {
+      renderRoutinesList();
+      return dom.dynamicMount;
+    }
     state.initialized = true;
     preloadAssets();
     injectStyles();
     buildUI();
+    renderRoutinesList();
     wireDomEvents();
     bindVoiceEvents();
-    startMouthRenderLoop();
     return dom.dynamicMount;
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', function () { init(); });
   } else {
     init();
   }
@@ -665,10 +895,11 @@
     setAudioLevel: setAudioLevel,
     setListening: setListening,
     setExpression: applyExpression,
+    updateSession: updateSession,
+    showCoachReply: showCoachReply,
     onRoutineStep: onRoutineStep,
     onRoutinePause: onRoutinePause,
     onRoutineComplete: onRoutineComplete,
-    greetOnOpen: greetOnOpen,
     getMountNode: function () {
       if (!state.initialized) init();
       return dom.dynamicMount;
