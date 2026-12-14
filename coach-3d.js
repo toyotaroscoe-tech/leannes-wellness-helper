@@ -58,8 +58,9 @@
   let wantedSpeed = 1;
 
   const CAM_PRESETS = {
-    meet: { pos: [0, 1.42, 1.42], look: [0, 1.39, 0] },   // waist-up
-    full: { pos: [0, 0.98, 3.95], look: [0, 0.96, 0] }    // head to sneakers, room for HUD
+    closeup: { pos: [0, 1.54, 0.72], look: [0, 1.52, 0] }, // face & shoulders close-up
+    meet:    { pos: [0, 1.42, 1.42], look: [0, 1.39, 0] }, // waist-up colored jacket view
+    full:    { pos: [0, 0.98, 3.95], look: [0, 0.96, 0] }  // head to sneakers, room for HUD
   };
 
   const ANIM_FILES = {
@@ -167,9 +168,7 @@
 
   /* ---------------- Lip-sync ---------------- */
 
-  // Fast attack, gentle release, then a light second smoothing pass.
   function updateEnvelope(dt) {
-    // If the audio source goes quiet without sending 0, close the mouth anyway.
     const raw = performance.now() - lastLevelAt > 300 ? 0 : currentLevel;
     peak = Math.max(raw, peak - dt * 0.12, 0.35);
     const gated = raw < 0.05 ? 0 : Math.pow((raw - 0.05) / (peak - 0.05), 0.8);
@@ -178,7 +177,6 @@
     mouth += (envelope - mouth) * (1 - Math.exp(-dt / 0.03));
     if (mouth < 0.005) mouth = 0;
 
-    // Each new syllable picks the next vowel shape.
     if (!syllableOpen && envelope > 0.32) {
       syllableOpen = true;
       syllableCount++;
@@ -211,7 +209,6 @@
     }
   }
 
-  // Procedural offsets are layered on top of animation clips without accumulating.
   function restoreBone(b) {
     if (b) b.bone.quaternion.copy(b.rest);
   }
@@ -232,7 +229,6 @@
     }, extra || {}));
   }
 
-  // Paint an existing shoe mesh in bands: white sole, lime upper, orange accents.
   function paintShoeMesh(mesh) {
     if (mesh.skeleton) mesh.skeleton.update();
     const count = mesh.geometry.attributes.position.count;
@@ -246,7 +242,6 @@
       box.expandByPoint(v);
     }
     const height = box.max.y - box.min.y;
-    // Guard: never repaint a whole body that happens to have "foot" in its name.
     if (!count || height <= 0 || height > 0.45 || box.max.y > 0.55) return false;
 
     const length = Math.max(0.001, box.max.z - box.min.z);
@@ -293,12 +288,12 @@
       return g;
     };
 
-    add(slab(0.128, 0.028, 0.275), white, 0, 0.014, 0);          // midsole
-    add(slab(0.130, 0.007, 0.277), orange, 0, 0.031, 0);         // sole stripe
-    add(dome(0.120, 0.085, 0.262), lime, 0, 0.033, 0);           // upper
-    add(dome(0.108, 0.045, 0.085), orange, 0, 0.034, 0.088);     // toe cap
-    add(dome(0.104, 0.074, 0.080), orange, 0, 0.034, -0.090);    // heel counter
-    for (let i = 0; i < 3; i++) {                                // laces
+    add(slab(0.128, 0.028, 0.275), white, 0, 0.014, 0);
+    add(slab(0.130, 0.007, 0.277), orange, 0, 0.031, 0);
+    add(dome(0.120, 0.085, 0.262), lime, 0, 0.033, 0);
+    add(dome(0.108, 0.045, 0.085), orange, 0, 0.034, 0.088);
+    add(dome(0.104, 0.074, 0.080), orange, 0, 0.034, -0.090);
+    for (let i = 0; i < 3; i++) {
       add(new THREE.BoxGeometry(0.052, 0.007, 0.011), white, 0, 0.119 - i * 0.006, 0.004 + i * 0.026);
     }
     const collar = add(new THREE.TorusGeometry(0.039, 0.011, 8, 20), white, 0, 0.112, -0.048);
@@ -340,7 +335,6 @@
     });
     if (painted) return;
 
-    // No separate shoe geometry: build sneakers and attach them to the foot bones.
     for (const { foot, toe } of feet) {
       const ankle = foot.getWorldPosition(new THREE.Vector3());
       const forward = new THREE.Vector3(0, 0, 1);
@@ -354,7 +348,7 @@
       shoe.rotation.y = Math.atan2(forward.x, forward.z);
       scene.add(shoe);
       shoe.updateMatrixWorld(true);
-      foot.attach(shoe); // keeps world placement, then follows the foot
+      foot.attach(shoe);
     }
   }
 
@@ -363,7 +357,6 @@
     return Math.min(...feet.map((f) => f.foot.getWorldPosition(v).y));
   }
 
-  // Clips are rotation-only, so lower the hips to keep feet planted (squats).
   function groundFeet() {
     if (!feet.length || !modelRoot) return;
     modelRoot.position.y = restRootY;
@@ -431,7 +424,6 @@
     let next = actions[name] || actions.idle;
     let rate = actions[name] ? speed : 1;
     if (!next && actions.talk) {
-      // Model has no idle clip: a very slow "talk" reads as a relaxed idle.
       next = actions.talk;
       rate = 0.3;
     }
@@ -576,7 +568,6 @@
     setStatus('Preparing Lip-Sync...');
     modelRoot = gltf.scene;
     scene.add(modelRoot);
-    // Animated skinned meshes can leave their original bounds; don't let them be culled.
     modelRoot.traverse((obj) => { if (obj.isSkinnedMesh) obj.frustumCulled = false; });
 
     mixer = new THREE.AnimationMixer(modelRoot);
@@ -596,7 +587,7 @@
     }
 
     feet = findFeet(modelRoot);
-    styleSneakers(modelRoot); // measured in the bind pose, before any clip plays
+    styleSneakers(modelRoot);
     scanMorphTargetsAndBones(modelRoot);
     scene.updateMatrixWorld(true);
     restRootY = modelRoot.position.y;
@@ -651,14 +642,20 @@
 
   window.Coach3D = {
     mount,
+    init: mount,
     resize,
     setCameraPreset: (name) => applyCameraPreset(name),
+    getCameraPreset: () => activePreset,
     setAudioLevel: (level) => {
       currentLevel = Math.max(0, Math.min(1, Number(level) || 0));
       lastLevelAt = performance.now();
     },
+    setSpeaking: (speaking) => {
+      if (!speaking) currentLevel = 0;
+    },
     setPaused: (paused) => { isPaused = Boolean(paused); },
     playAnim,
+    playAnimation: playAnim,
     getMorphCount: () => morphTargets.length,
     isReady: () => isMounted
   };

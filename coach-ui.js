@@ -7,8 +7,17 @@
   let voiceOpen = false;
   let wakeWordActive = false;
   let coach3dMounted = false;
+  let coach3dMounting = false;
   let levelListenerBound = false;
   let lastAnimName = '';
+  let currentViewPreset = 'meet';
+
+  const VIEW_ORDER = ['meet', 'closeup', 'full'];
+  const VIEW_LABELS = {
+    meet: 'Jacket View',
+    closeup: 'Close-Up',
+    full: 'Full Body'
+  };
 
   const ANIM_MAP = {
     shoulder: 'stretch',
@@ -134,21 +143,22 @@
         position: sticky;
         top: 52px;
         z-index: 20;
-        background: linear-gradient(180deg, #E2E8F0 0%, #F1F5F9 100%);
+        background: radial-gradient(circle at 50% 35%, #F8FAFC 0%, #CBD5E1 100%);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        min-height: 290px;
-        height: 290px;
+        min-height: 295px;
+        height: 295px;
         transition: height 0.25s ease, min-height 0.25s ease, box-shadow 0.2s ease;
         border-bottom: 2px solid #E2E8F0;
         overflow: hidden;
         flex-shrink: 0;
       }
-      #coach-drawer.workout-active #coach-stage-wrap {
-        min-height: 360px;
-        height: 360px;
+      #coach-drawer.workout-active #coach-stage-wrap,
+      #coach-drawer.view-full #coach-stage-wrap {
+        min-height: 365px;
+        height: 365px;
       }
       #coach-drawer.tv-mode #coach-stage-wrap {
         min-height: 440px;
@@ -167,8 +177,8 @@
       #coach-avatar-img, #coach-talk-video {
         width: 100%;
         height: 100%;
-        object-fit: cover;
-        object-position: top center;
+        object-fit: contain;
+        object-position: center bottom;
         display: block;
       }
       #coach-talk-video { display: none; }
@@ -181,26 +191,38 @@
         color: #FFFFFF;
         padding: 5px 11px;
         border-radius: 999px;
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         font-weight: 700;
         display: flex;
         align-items: center;
         gap: 6px;
         pointer-events: none;
       }
-      #coach-cam-toggle {
+      #coach-cam-group {
         position: absolute;
         bottom: 10px;
         right: 12px;
         z-index: 6;
+        display: flex;
+        gap: 4px;
         background: rgba(15, 23, 42, 0.78);
-        color: #FFFFFF;
-        border: 1px solid rgba(255,255,255,0.28);
-        padding: 5px 10px;
+        padding: 3px;
         border-radius: 999px;
-        font-size: 0.74rem;
+        border: 1px solid rgba(255,255,255,0.25);
+      }
+      .coach-cam-pill {
+        background: transparent;
+        color: #E2E8F0;
+        border: none;
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 0.71rem;
         font-weight: 700;
         cursor: pointer;
+      }
+      .coach-cam-pill.active {
+        background: #F37021;
+        color: #FFFFFF;
       }
       #coach-mouth-dot {
         width: 9px;
@@ -388,8 +410,13 @@
           <div id="coach-mouth-badge">
             <span id="coach-mouth-dot"></span>
             <span id="coach-status-label">Ready when you are</span>
+            <span id="coach-3d-status" style="opacity:0.78; font-weight:600;"></span>
           </div>
-          <button type="button" id="coach-cam-toggle" title="Switch between Full Body and Portrait view">Full Body</button>
+          <div id="coach-cam-group" role="group" aria-label="Coach camera view">
+            <button type="button" class="coach-cam-pill active" data-cam-preset="meet">Jacket</button>
+            <button type="button" class="coach-cam-pill" data-cam-preset="closeup">Close-Up</button>
+            <button type="button" class="coach-cam-pill" data-cam-preset="full">Full Body</button>
+          </div>
         </div>
 
         <div class="coach-body">
@@ -444,37 +471,56 @@
     mount3DCoach();
   }
 
-  function mount3DCoach() {
-    if (coach3dMounted) return;
+  async function mount3DCoach() {
+    if (coach3dMounted || coach3dMounting) return;
     const host = document.getElementById('coach-3d-host');
-    if (!host || !window.Coach3D || typeof window.Coach3D.init !== 'function') return;
+    if (!host) return;
+    const api = window.Coach3D;
+    if (!api) return;
+    const mountFn = api.mount || api.init;
+    if (typeof mountFn !== 'function') return;
 
+    coach3dMounting = true;
     try {
-      const ok = window.Coach3D.init(host);
-      if (ok !== false) {
+      const ok = await mountFn(host, {
+        preset: currentViewPreset,
+        onFallback: () => {
+          coach3dMounted = false;
+          const img = document.getElementById('coach-avatar-img');
+          if (img) img.style.display = 'block';
+        }
+      });
+      if (ok) {
         coach3dMounted = true;
         const img = document.getElementById('coach-avatar-img');
         if (img) img.style.display = 'none';
-        if (typeof window.Coach3D.setCameraPreset === 'function') {
-          window.Coach3D.setCameraPreset('meet');
-        }
-        if (typeof window.Coach3D.playAnimation === 'function') {
-          window.Coach3D.playAnimation('talk');
-        }
+        if (typeof api.setCameraPreset === 'function') api.setCameraPreset(currentViewPreset);
+        const playFn = api.playAnim || api.playAnimation;
+        if (typeof playFn === 'function') playFn(lastAnimName || 'talk');
       }
     } catch (e) {
       coach3dMounted = false;
+    } finally {
+      coach3dMounting = false;
     }
   }
 
   function setCameraView(preset) {
-    mount3DCoach();
-    const camBtn = document.getElementById('coach-cam-toggle');
-    if (window.Coach3D && typeof window.Coach3D.setCameraPreset === 'function') {
-      window.Coach3D.setCameraPreset(preset);
+    const nextPreset = VIEW_ORDER.includes(preset) ? preset : 'meet';
+    currentViewPreset = nextPreset;
+    const drawer = document.getElementById('coach-drawer');
+    if (drawer) {
+      drawer.classList.toggle('view-full', nextPreset === 'full');
     }
-    if (camBtn) {
-      camBtn.textContent = preset === 'full' ? 'Portrait View' : 'Full Body';
+    document.querySelectorAll('#coach-cam-group [data-cam-preset]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-cam-preset') === nextPreset);
+    });
+    mount3DCoach();
+    if (window.Coach3D && typeof window.Coach3D.setCameraPreset === 'function') {
+      window.Coach3D.setCameraPreset(nextPreset);
+      if (typeof window.Coach3D.resize === 'function') {
+        setTimeout(() => window.Coach3D.resize(), 260);
+      }
     }
   }
 
@@ -483,8 +529,10 @@
     const resolved = resolveAnimName(animName);
     if (resolved === lastAnimName) return;
     lastAnimName = resolved;
-    if (window.Coach3D && typeof window.Coach3D.playAnimation === 'function') {
-      window.Coach3D.playAnimation(resolved);
+    const api = window.Coach3D;
+    const playFn = api && (api.playAnim || api.playAnimation);
+    if (typeof playFn === 'function') {
+      playFn(resolved);
     }
   }
 
@@ -560,10 +608,10 @@
       setCameraView(tvMode ? 'full' : 'meet');
     });
 
-    document.getElementById('coach-cam-toggle').addEventListener('click', () => {
-      const btn = document.getElementById('coach-cam-toggle');
-      const goingFull = btn && btn.textContent.includes('Full Body');
-      setCameraView(goingFull ? 'full' : 'meet');
+    document.querySelectorAll('#coach-cam-group [data-cam-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setCameraView(btn.getAttribute('data-cam-preset'));
+      });
     });
 
     document.getElementById('coach-voice-btn').addEventListener('click', (e) => {
@@ -726,7 +774,7 @@
       activePanel.classList.remove('visible');
       if (drawer) drawer.classList.remove('workout-active');
       statusLabel.textContent = info.isListening ? 'Listening...' : 'Ready when you are';
-      if (!tvMode) setCameraView('meet');
+      if (!tvMode && currentViewPreset === 'full') setCameraView('meet');
     }
   }
 
