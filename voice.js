@@ -1,6 +1,6 @@
 (function () {
-  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v7';
-  const SPEED_PREF_KEY = 'wellness_coach_voice_rate_v7';
+  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v8';
+  const SPEED_PREF_KEY = 'wellness_coach_voice_rate_v8';
   let selectedVoice = null;
   let speaking = false;
   let sentenceQueue = [];
@@ -17,13 +17,17 @@
     else if (lang.startsWith('en')) score += 30;
     else score -= 100;
 
-    // Prioritize natural neural voices first
-    if (name.includes('natural')) score += 160;
-    if (name.includes('neural')) score += 150;
-    if (name.includes('aria') || name.includes('jenny') || name.includes('ava') || name.includes('emma') || name.includes('sonia')) score += 130;
+    // Top priority: Microsoft Ava (Natural HD) / Ava
+    if (name.includes('ava') && name.includes('hd')) score += 300;
+    else if (name.includes('ava')) score += 260;
+
+    // Next priority: other Natural HD / Natural / Neural voices
+    if (name.includes('natural') && name.includes('hd')) score += 220;
+    if (name.includes('natural')) score += 170;
+    if (name.includes('neural')) score += 160;
+    if (name.includes('aria') || name.includes('jenny') || name.includes('emma') || name.includes('sonia')) score += 140;
     if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 100;
 
-    // Chrome's built-in "Google US English" sounds robotic/tinny when slowed down; keep below neural voices
     if (name.includes('google us english')) score += 45;
     if (name.includes('microsoft')) score += 25;
 
@@ -64,7 +68,6 @@
     };
   }
 
-  // Gentle Web Audio chime cue for step transitions so audio feels polished even on systems without neural TTS
   function playSoftChime(type = 'step') {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -130,7 +133,6 @@
     const voice = selectedVoice || pickBestVoice();
     if (voice) utterance.voice = voice;
 
-    // Keep rate at 1.00 and pitch at 1.00 so Chrome's vocoder doesn't create metallic/robotic artifacts
     const savedRate = parseFloat(localStorage.getItem(SPEED_PREF_KEY) || '1.0');
     utterance.rate = Number.isFinite(savedRate) ? savedRate : 1.0;
     utterance.pitch = 1.0;
