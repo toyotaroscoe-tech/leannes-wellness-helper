@@ -31,6 +31,8 @@
   let camLook = null;
   let camGoalPos = null;
   let camGoalLook = null;
+  let modelCenter = null;
+  let modelHeight = 1.68;
 
   let currentLevel = 0;
   let lastLevelAt = 0;
@@ -52,12 +54,6 @@
   let activeAction = null;
   let wantedAnim = 'idle';
   let wantedSpeed = 1;
-
-  const CAM_PRESETS = {
-    closeup: { pos: [0, 1.54, 0.72], look: [0, 1.52, 0] },
-    meet:    { pos: [0, 1.42, 1.42], look: [0, 1.39, 0] },
-    full:    { pos: [0, 0.98, 3.95], look: [0, 0.96, 0] }
-  };
 
   const ANIM_FILES = {
     talk: './anims/Talking.fbx',
@@ -94,13 +90,32 @@
   }
 
   function applyCameraPreset(presetName, immediate) {
-    activePreset = CAM_PRESETS[presetName] ? presetName : 'meet';
+    const valid = ['closeup', 'meet', 'full'];
+    activePreset = valid.includes(presetName) ? presetName : 'meet';
     if (!camera || !containerEl) return;
-    const p = CAM_PRESETS[activePreset];
-    const aspect = Math.max(1, containerEl.clientWidth) / Math.max(1, containerEl.clientHeight);
-    const narrowScale = aspect < 0.85 ? 0.85 / Math.max(0.45, aspect) : 1;
-    camGoalPos.set(p.pos[0], p.pos[1], p.pos[2] * narrowScale);
-    camGoalLook.set(p.look[0], p.look[1], p.look[2]);
+
+    const h = Math.max(0.5, modelHeight || 1.68);
+    const cx = modelCenter ? modelCenter.x : 0;
+    const cz = modelCenter ? modelCenter.z : 0;
+
+    let targetY = h * 0.80;
+    let dist = h * 0.82;
+    if (activePreset === 'closeup') {
+      targetY = h * 0.89;
+      dist = h * 0.44;
+    } else if (activePreset === 'full') {
+      targetY = h * 0.50;
+      dist = h * 2.15;
+    }
+
+    const aspect = Math.max(0.5, containerEl.clientWidth) / Math.max(1, containerEl.clientHeight);
+    if (aspect < 0.85) {
+      dist *= 0.85 / Math.max(0.45, aspect);
+    }
+
+    camGoalPos.set(cx, targetY, cz + dist);
+    camGoalLook.set(cx, targetY * 0.99, cz);
+
     if (immediate === true) {
       camera.position.copy(camGoalPos);
       camLook.copy(camGoalLook);
@@ -230,7 +245,7 @@
       box.expandByPoint(v);
     }
     const height = box.max.y - box.min.y;
-    if (!count || height <= 0 || height > 0.35 || box.max.y > 0.32) return false;
+    if (!count || height <= 0 || height > 0.28 || box.max.y > 0.28) return false;
 
     const length = Math.max(0.001, box.max.z - box.min.z);
     const lime = new THREE.Color(BRAND.lime);
@@ -276,15 +291,15 @@
       return g;
     };
 
-    add(slab(0.128, 0.028, 0.275), white, 0, 0.014, 0);
-    add(slab(0.130, 0.007, 0.277), orange, 0, 0.031, 0);
-    add(dome(0.120, 0.085, 0.262), lime, 0, 0.033, 0);
-    add(dome(0.108, 0.045, 0.085), orange, 0, 0.034, 0.088);
-    add(dome(0.104, 0.074, 0.080), orange, 0, 0.034, -0.090);
+    add(slab(0.115, 0.025, 0.255), white, 0, 0.0125, 0);
+    add(slab(0.117, 0.006, 0.257), orange, 0, 0.028, 0);
+    add(dome(0.108, 0.075, 0.242), lime, 0, 0.030, 0);
+    add(dome(0.098, 0.042, 0.080), orange, 0, 0.031, 0.082);
+    add(dome(0.095, 0.068, 0.075), orange, 0, 0.031, -0.084);
     for (let i = 0; i < 3; i++) {
-      add(new THREE.BoxGeometry(0.052, 0.007, 0.011), white, 0, 0.119 - i * 0.006, 0.004 + i * 0.026);
+      add(new THREE.BoxGeometry(0.046, 0.006, 0.010), white, 0, 0.108 - i * 0.005, 0.004 + i * 0.024);
     }
-    const collar = add(new THREE.TorusGeometry(0.039, 0.011, 8, 20), white, 0, 0.112, -0.048);
+    const collar = add(new THREE.TorusGeometry(0.035, 0.010, 8, 20), white, 0, 0.102, -0.044);
     collar.rotation.x = Math.PI / 2;
     return shoe;
   }
@@ -332,11 +347,20 @@
         if (dir.lengthSq() > 0.0001) forward.copy(dir.normalize());
       }
       const shoe = buildSneaker();
-      shoe.position.set(ankle.x, 0, ankle.z).addScaledVector(forward, 0.065);
+      shoe.position.set(ankle.x, 0, ankle.z).addScaledVector(forward, 0.055);
       shoe.rotation.y = Math.atan2(forward.x, forward.z);
-      scene.add(shoe);
-      shoe.updateMatrixWorld(true);
-      foot.attach(shoe);
+
+      const footWorldScale = foot.getWorldScale(new THREE.Vector3());
+      const avgScale = (Math.abs(footWorldScale.x) + Math.abs(footWorldScale.y) + Math.abs(footWorldScale.z)) / 3;
+      if (avgScale > 0.0001) {
+        shoe.scale.setScalar(1 / avgScale);
+      }
+
+      foot.updateMatrixWorld(true);
+      const invFootWorld = foot.matrixWorld.clone().invert();
+      shoe.updateMatrix();
+      shoe.applyMatrix4(invFootWorld);
+      foot.add(shoe);
     }
   }
 
@@ -522,11 +546,11 @@
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    camera = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
+    camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
     camLook = new THREE.Vector3();
     camGoalPos = new THREE.Vector3();
     camGoalLook = new THREE.Vector3();
-    applyCameraPreset(opts.preset || activePreset, true);
+    modelCenter = new THREE.Vector3(0, 0.84, 0);
 
     const addLight = (color, intensity, x, y, z) => {
       const light = new THREE.DirectionalLight(color, intensity);
@@ -563,12 +587,19 @@
     const size = box.getSize(new THREE.Vector3());
     if (size.y > 0.01) {
       modelRoot.scale.multiplyScalar(1.68 / size.y);
-      const scaled = new THREE.Box3().setFromObject(modelRoot);
-      const center = scaled.getCenter(new THREE.Vector3());
-      modelRoot.position.x -= center.x;
-      modelRoot.position.z -= center.z;
-      modelRoot.position.y -= scaled.min.y;
+      modelRoot.updateMatrixWorld(true);
     }
+
+    const scaled = new THREE.Box3().setFromObject(modelRoot);
+    const center = scaled.getCenter(new THREE.Vector3());
+    modelRoot.position.x -= center.x;
+    modelRoot.position.z -= center.z;
+    modelRoot.position.y -= scaled.min.y;
+    modelRoot.updateMatrixWorld(true);
+
+    const finalBox = new THREE.Box3().setFromObject(modelRoot);
+    modelHeight = Math.max(0.5, finalBox.max.y - finalBox.min.y);
+    modelCenter.set(0, finalBox.min.y + modelHeight * 0.5, 0);
 
     feet = findFeet(modelRoot);
     styleSneakers(modelRoot);
@@ -577,6 +608,7 @@
     restRootY = modelRoot.position.y;
     restFootY = feet.length ? lowestFootY() : 0;
 
+    applyCameraPreset(opts.preset || activePreset, true);
     playAnim(wantedAnim, wantedSpeed);
     if (typeof renderer.compileAsync === 'function') await renderer.compileAsync(scene, camera);
 
