@@ -1,481 +1,772 @@
+/* coach-ui.js — Photorealistic Live Video Coach Stage & Auto-Synced Routine Engine */
 (function () {
-  if (window.__CoachUIMounted) return;
-  window.__CoachUIMounted = true;
+  'use strict';
 
-  var GREETING_TEXT = "Hi Leanne! It's good to see you. How are you feeling today?";
+  const GREETING_TEXT = "Hi Leanne! It's good to see you. How are you feeling today?";
 
-  var POSE_IMAGES = {
-    idle: 'coach-full.png',
-    arms: 'coach-pose-arms.png',
-    sidebend: 'coach-pose-sidebend.png',
-    squat: 'coach-pose-squat.png',
-    breathe: 'coach-pose-breathe.png'
-  };
-
-  var POSE_VIDEOS = {
+  const VIDEO_ASSETS = {
+    talk: 'coach-talk.mp4',
     idle: 'coach-idle.mp4',
     arms: 'coach-arms.mp4',
     squat: 'coach-squat.mp4',
     breathe: 'coach-breathe.mp4'
   };
 
-  var EXPR_IMAGES = {
+  const IMAGE_ASSETS = {
     smile: 'coach-avatar-hd.png',
     listen: 'coach-listen.png',
-    calm: 'coach-calm.png'
+    calm: 'coach-calm.png',
+    full: 'coach-full.png',
+    arms: 'coach-pose-arms.png',
+    sidebend: 'coach-pose-sidebend.png',
+    squat: 'coach-pose-squat.png',
+    breathe: 'coach-pose-breathe.png'
   };
 
-  var state = {
+  const state = {
     isOpen: false,
-    viewMode: 'meet',
+    viewMode: 'meet', // 'meet' (Jacket) | 'closeup' (Close-Up) | 'full' (Full Body)
     tvMode: false,
     speaking: false,
-    audioLevel: 0,
-    audioStarted: false,
+    listening: false,
     expression: 'smile',
-    poseKey: 'idle',
-    isStaticHold: false,
-    holdPaused: false,
     routineActive: false,
     routinePaused: false,
-    stepTitle: '',
-    totalSec: 30,
-    remSec: 30,
-    availableVideos: {},
-    greetedOnce: false
+    routineStepKey: '',
+    routineStepLabel: '',
+    routineMode: 'idle', // 'idle' | 'hold' | 'pace'
+    totalSeconds: 35,
+    remainingSeconds: 35,
+    greetingPlayed: false,
+    audioUnlocked: false,
+    videoAvailable: {
+      talk: true,
+      idle: false,
+      arms: false,
+      squat: false,
+      breathe: false
+    },
+    activeFullVideoKey: '',
+    holdTimer: null,
+    domWatcherTimer: null,
+    silenceTimer: null,
+    lastDomSignature: ''
   };
 
-  var els = {};
-  var silenceTimer = null;
-  var holdWatchdog = null;
-
-  function probeVideoAvailability() {
-    Object.keys(POSE_VIDEOS).forEach(function (key) {
-      var url = POSE_VIDEOS[key];
-      fetch(url, { method: 'HEAD' }).then(function (res) {
-        if (res.ok) {
-          state.availableVideos[key] = true;
-          if (state.viewMode === 'full' && state.poseKey === key) {
-            applyStageVisuals();
-          }
-        }
-      }).catch(function () {});
-    });
-  }
-
-  function classifyExercise(stepTitle) {
-    var t = String(stepTitle || '').toLowerCase();
-    var poseKey = 'idle';
-    var isStaticHold = false;
-
-    if (/squat|chair|knee|calf|heel|balance|march|leg/.test(t)) {
-      poseKey = 'squat';
-      isStaticHold = false;
-    } else if (/roll|circle/.test(t)) {
-      poseKey = 'arms';
-      isStaticHold = false;
-    } else if (/breathe|breath|calm|chest|unwind|relax/.test(t)) {
-      poseKey = 'breathe';
-      isStaticHold = false;
-    } else if (/side|bend|twist|torso/.test(t)) {
-      poseKey = 'arms';
-      isStaticHold = true;
-    } else if (/neck|tilt/.test(t)) {
-      poseKey = 'breathe';
-      isStaticHold = true;
-    } else if (/arm|reach|overhead|stretch|shoulder/.test(t)) {
-      poseKey = 'arms';
-      isStaticHold = true;
-    }
-
-    return { poseKey: poseKey, isStaticHold: isStaticHold };
-  }
+  let stylesInjected = false;
 
   function injectStyles() {
-    if (document.getElementById('coach-ui-styles')) return;
-    var style = document.createElement('style');
-    style.id = 'coach-ui-styles';
-    style.textContent = [
-      '#coach-drawer-overlay{position:fixed;inset:0;background:rgba(15,23,42,.52);backdrop-filter:blur(4px);z-index:9998;display:none;align-items:center;justify-content:center;padding:12px;}',
-      '#coach-drawer-overlay.open{display:flex;}',
-      '#coach-drawer-card{width:100%;max-width:580px;max-height:92vh;background:#fffaf5;border-radius:24px;box-shadow:0 24px 60px rgba(15,23,42,.28);display:flex;flex-direction:column;overflow:hidden;border:1px solid #fed7aa;font-family:system-ui,-apple-system,sans-serif;}',
-      '#coach-drawer-card.tv-mode{max-width:960px;max-height:96vh;}',
-      '.coach-header{background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;}',
-      '.coach-header-title{font-weight:800;font-size:1.08rem;line-height:1.2;}',
-      '.coach-header-sub{font-size:.8rem;opacity:.92;}',
-      '.coach-header-actions{display:flex;align-items:center;gap:8px;}',
-      '.coach-tv-btn{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:6px 13px;font-size:.82rem;font-weight:700;cursor:pointer;transition:all .18s ease;}',
-      '.coach-tv-btn.active{background:#fff;color:#ea580c;border-color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15);}',
-      '.coach-close-btn{background:rgba(255,255,255,.22);color:#fff;border:none;width:32px;height:32px;border-radius:50%;font-size:1rem;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;}',
-      '.coach-stage-wrap{position:relative;width:100%;height:260px;background:radial-gradient(circle at 50% 42%,#f5f2ed 0%,#e5dfd6 68%,#d6cfc4 100%);overflow:hidden;border-bottom:1px solid #fed7aa;flex-shrink:0;}',
-      '#coach-drawer-card.tv-mode .coach-stage-wrap{height:430px;}',
-      '.coach-media-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:opacity .45s ease,transform .55s cubic-bezier(.22,1,.36,1);pointer-events:none;}',
-      '.coach-full-video{transform:scale(1.07);transform-origin:center 44%;}',
-      '.coach-stage-hud-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;z-index:6;pointer-events:none;}',
-      '.coach-live-pill{background:rgba(15,23,42,.72);color:#fff;backdrop-filter:blur(6px);border-radius:999px;padding:5px 11px;font-size:.76rem;font-weight:700;display:inline-flex;align-items:center;gap:6px;}',
-      '.coach-live-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.28);}',
-      '.coach-eq{display:inline-flex;align-items:flex-end;gap:2px;height:11px;margin-left:2px;}',
-      '.coach-eq span{width:2.5px;height:3px;background:#86efac;border-radius:2px;transition:height .09s ease;}',
-      '.coach-timer-hud{background:rgba(15,23,42,.78);color:#fff;backdrop-filter:blur(6px);border-radius:999px;padding:5px 12px;font-size:.82rem;font-weight:800;display:none;align-items:center;gap:6px;letter-spacing:.02em;}',
-      '.coach-timer-hud.visible{display:inline-flex;}',
-      '.coach-timer-badge{background:#f97316;color:#fff;font-size:.68rem;padding:2px 7px;border-radius:999px;text-transform:uppercase;}',
-      '#coach-greet-pill{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;border:2px solid #fff;border-radius:999px;padding:11px 20px;font-size:.94rem;font-weight:800;box-shadow:0 10px 26px rgba(234,88,12,.38);cursor:pointer;display:inline-flex;align-items:center;gap:8px;}',
-      '#coach-greet-pill.hidden{display:none;}',
-      '.coach-view-bar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:7;display:inline-flex;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);padding:4px;border-radius:999px;box-shadow:0 4px 14px rgba(15,23,42,.14);border:1px solid rgba(251,146,60,.35);gap:4px;}',
-      '.coach-view-btn{border:none;background:transparent;color:#475569;font-size:.78rem;font-weight:700;padding:5px 12px;border-radius:999px;cursor:pointer;transition:all .16s ease;}',
-      '.coach-view-btn.active{background:#ea580c;color:#fff;box-shadow:0 2px 6px rgba(234,88,12,.3);}',
-      '.coach-progress-track{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(15,23,42,.15);z-index:7;display:none;}',
-      '.coach-progress-track.visible{display:block;}',
-      '.coach-progress-fill{height:100%;width:100%;background:linear-gradient(90deg,#22c55e,#f97316);transition:width .35s linear;}',
-      '.coach-body{padding:16px 18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;}',
-      '.coach-section-label{font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#9a3412;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;}',
-      '.coach-ask-row{display:flex;gap:8px;align-items:center;}',
-      '#coach-ask-input{flex:1;padding:10px 13px;border-radius:12px;border:1.5px solid #fed7aa;font-size:.92rem;background:#fff;outline:none;}',
-      '#coach-ask-input:focus{border-color:#f97316;}',
-      '.coach-btn{border:none;border-radius:12px;padding:10px 14px;font-weight:700;font-size:.86rem;cursor:pointer;transition:transform .1s ease;}',
-      '.coach-btn:active{transform:scale(.97);}',
-      '.coach-btn-primary{background:#ea580c;color:#fff;}',
-      '.coach-btn-soft{background:#ffedd5;color:#9a3412;}',
-      '#coach-reply-box{background:#fff;border:1px solid #fed7aa;border-radius:14px;padding:11px 14px;font-size:.9rem;line-height:1.45;color:#1e293b;display:none;}',
-      '#coach-reply-box.visible{display:block;}',
-      '#coach-active-step-card{background:linear-gradient(135deg,#fff7ed,#ffedd5);border:1.5px solid #fb923c;border-radius:16px;padding:13px 15px;display:none;flex-direction:column;gap:8px;}',
-      '#coach-active-step-card.visible{display:flex;}',
-      '.coach-step-controls{display:flex;gap:8px;flex-wrap:wrap;}',
-      '#coach-routines-list{display:grid;grid-template-columns:1fr;gap:8px;}',
-      '.coach-voice-toggle{background:#fff;border:1px solid #fed7aa;border-radius:14px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-weight:700;font-size:.86rem;color:#9a3412;}',
-      '#coach-voice-panel{display:none;flex-direction:column;gap:10px;background:#fff;border:1px solid #fed7aa;border-radius:14px;padding:12px 14px;}',
-      '#coach-voice-panel.open{display:flex;}'
-    ].join('');
+    if (stylesInjected || document.getElementById('coach-ui-live-styles')) return;
+    stylesInjected = true;
+    const style = document.createElement('style');
+    style.id = 'coach-ui-live-styles';
+    style.textContent = `
+      #coach-drawer-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(18, 22, 20, 0.56);
+        backdrop-filter: blur(4px);
+        z-index: 9998;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+      }
+      #coach-drawer-overlay.open {
+        display: flex;
+      }
+      #coach-drawer-card {
+        width: 100%;
+        max-width: 580px;
+        max-height: 92vh;
+        background: #ffffff;
+        border-radius: 22px;
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      #coach-drawer-card.tv-mode {
+        max-width: 96vw;
+        max-height: 96vh;
+      }
+      .coach-header {
+        background: linear-gradient(135deg, #f97316, #ea580c);
+        color: #fff;
+        padding: 14px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
+      }
+      .coach-header-title {
+        font-size: 1.08rem;
+        font-weight: 800;
+        line-height: 1.2;
+      }
+      .coach-header-sub {
+        font-size: 0.78rem;
+        opacity: 0.92;
+      }
+      .coach-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .coach-tv-btn {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .coach-tv-btn.active {
+        background: #ffffff;
+        color: #ea580c;
+        border-color: #ffffff;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+      }
+      .coach-close-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+        font-size: 1rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .coach-stage-wrap {
+        position: relative;
+        width: 100%;
+        height: 260px;
+        background: radial-gradient(circle at 50% 42%, #f4f1ec 0%, #e4dfd7 68%, #d6cfc5 100%);
+        overflow: hidden;
+        flex-shrink: 0;
+        border-bottom: 1px solid #ece7df;
+        transition: height 0.3s ease;
+      }
+      #coach-drawer-card.tv-mode .coach-stage-wrap {
+        height: 54vh;
+      }
+      .coach-media-layer {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        object-position: center center;
+        transition: opacity 0.45s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+        user-select: none;
+      }
+      /* Framing per camera view */
+      .coach-stage-wrap.view-meet .coach-portrait-layer,
+      .coach-stage-wrap.view-meet .coach-talk-layer {
+        transform: scale(1.0) translateY(0%);
+      }
+      .coach-stage-wrap.view-closeup .coach-portrait-layer,
+      .coach-stage-wrap.view-closeup .coach-talk-layer {
+        transform: scale(1.66) translateY(14%);
+      }
+      .coach-stage-wrap.view-full .coach-full-layer {
+        transform: scale(1.06) translateY(0%);
+      }
+      /* Live HUD overlays */
+      .coach-hud-top-left {
+        position: absolute;
+        top: 10px;
+        left: 12px;
+        z-index: 12;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        background: rgba(22, 26, 24, 0.76);
+        backdrop-filter: blur(6px);
+        color: #fff;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 700;
+      }
+      .coach-live-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #22c55e;
+        box-shadow: 0 0 8px #22c55e;
+        animation: coachPulseDot 1.6s infinite ease-in-out;
+      }
+      @keyframes coachPulseDot {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.55; transform: scale(0.85); }
+      }
+      .coach-eq-bars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 11px;
+        margin-left: 2px;
+      }
+      .coach-eq-bars span {
+        width: 2.5px;
+        height: 4px;
+        background: #84cc16;
+        border-radius: 2px;
+        transition: height 0.12s ease;
+      }
+      .coach-stage-wrap.is-speaking .coach-eq-bars span:nth-child(1) { animation: coachEq 0.45s infinite alternate; }
+      .coach-stage-wrap.is-speaking .coach-eq-bars span:nth-child(2) { animation: coachEq 0.35s 0.1s infinite alternate; }
+      .coach-stage-wrap.is-speaking .coach-eq-bars span:nth-child(3) { animation: coachEq 0.5s 0.2s infinite alternate; }
+      @keyframes coachEq {
+        0% { height: 3px; }
+        100% { height: 11px; }
+      }
+      .coach-hud-top-right {
+        position: absolute;
+        top: 10px;
+        right: 12px;
+        z-index: 12;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        background: rgba(22, 26, 24, 0.84);
+        backdrop-filter: blur(6px);
+        color: #fff;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        border: 1px solid rgba(132, 204, 22, 0.5);
+      }
+      .coach-hud-top-right.visible {
+        display: inline-flex;
+      }
+      .coach-hud-timer-num {
+        color: #a3e635;
+        font-variant-numeric: tabular-nums;
+      }
+      .coach-greet-pill {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 15;
+        background: linear-gradient(135deg, #f97316, #ea580c);
+        color: #fff;
+        border: 2px solid #fff;
+        border-radius: 999px;
+        padding: 10px 18px;
+        font-size: 0.88rem;
+        font-weight: 800;
+        box-shadow: 0 10px 26px rgba(234, 88, 12, 0.38);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        transition: transform 0.15s ease, opacity 0.25s ease;
+      }
+      .coach-greet-pill:hover {
+        transform: translate(-50%, -52%) scale(1.03);
+      }
+      .coach-greet-pill.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .coach-view-switcher {
+        position: absolute;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 13;
+        display: inline-flex;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(8px);
+        padding: 3px;
+        border-radius: 999px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+        border: 1px solid rgba(0, 0, 0, 0.06);
+      }
+      .coach-view-btn {
+        border: none;
+        background: transparent;
+        color: #374151;
+        font-size: 0.76rem;
+        font-weight: 700;
+        padding: 5px 13px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .coach-view-btn.active {
+        background: #ea580c;
+        color: #fff;
+        box-shadow: 0 2px 6px rgba(234, 88, 12, 0.32);
+      }
+      .coach-progress-track {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 4px;
+        background: rgba(0, 0, 0, 0.12);
+        z-index: 14;
+        display: none;
+      }
+      .coach-progress-track.visible {
+        display: block;
+      }
+      .coach-progress-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #f97316, #84cc16);
+        transition: width 0.35s linear;
+      }
+      #coach-body {
+        padding: 16px 18px 20px;
+        overflow-y: auto;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .coach-section-label {
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        color: #c2410c;
+        text-transform: uppercase;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+      }
+      .coach-ask-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      #coach-ask-input {
+        flex: 1;
+        border: 1.5px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-size: 0.88rem;
+        outline: none;
+      }
+      #coach-ask-input:focus {
+        border-color: #f97316;
+      }
+      #coach-ask-mic {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        border: 1.5px solid #e5e7eb;
+        background: #f9fafb;
+        cursor: pointer;
+        font-size: 1rem;
+      }
+      #coach-ask-send {
+        background: #ea580c;
+        color: #fff;
+        border: none;
+        border-radius: 12px;
+        padding: 10px 16px;
+        font-size: 0.86rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      #coach-reply-box {
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+        border-radius: 12px;
+        padding: 10px 13px;
+        font-size: 0.85rem;
+        color: #1f2937;
+        line-height: 1.45;
+      }
+      #coach-routines-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .coach-voice-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 6px;
+        border-top: 1px solid #f3f4f6;
+      }
+      #coach-voice-settings-panel {
+        display: none;
+        background: #f9fafb;
+        border: 1px solid #e5e7eb;
+        border-radius: 14px;
+        padding: 12px;
+      }
+      #coach-voice-settings-panel.open {
+        display: block;
+      }
+    `;
     document.head.appendChild(style);
   }
 
-  function buildDrawer() {
+  function buildDrawerDOM() {
     if (document.getElementById('coach-drawer-overlay')) return;
     injectStyles();
 
-    var overlay = document.createElement('div');
+    const overlay = document.createElement('div');
     overlay.id = 'coach-drawer-overlay';
-    overlay.innerHTML = [
-      '<div id="coach-drawer-card" role="dialog" aria-label="Wellness Coach">',
-      '  <div class="coach-header">',
-      '    <div>',
-      '      <div class="coach-header-title">Leanne’s Wellness Coach</div>',
-      '      <div class="coach-header-sub">Gentle Movement &amp; Everyday Support</div>',
-      '    </div>',
-      '    <div class="coach-header-actions">',
-      '      <button type="button" id="coach-tv-btn" class="coach-tv-btn">TV View</button>',
-      '      <button type="button" id="coach-close-btn" class="coach-close-btn" aria-label="Close">✕</button>',
-      '    </div>',
-      '  </div>',
-      '  <div class="coach-stage-wrap" id="coach-stage-wrap">',
-      '    <img id="coach-portrait-img" class="coach-media-layer" src="coach-avatar-hd.png" alt="Wellness Coach" />',
-      '    <video id="coach-talk-video" class="coach-media-layer" src="coach-talk.mp4" muted playsinline loop preload="auto" style="opacity:0;"></video>',
-      '    <img id="coach-full-img" class="coach-media-layer" src="coach-full.png" alt="Full Body Coach" style="opacity:0;" />',
-      '    <video id="coach-full-video" class="coach-media-layer coach-full-video" muted playsinline preload="auto" style="opacity:0;"></video>',
-      '    <div class="coach-stage-hud-top">',
-      '      <div class="coach-live-pill">',
-      '        <span class="coach-live-dot"></span>',
-      '        <span id="coach-status-text">LIVE • Coach Ready</span>',
-      '        <span class="coach-eq" id="coach-eq"><span></span><span></span><span></span><span></span></span>',
-      '      </div>',
-      '      <div class="coach-timer-hud" id="coach-timer-hud">',
-      '        <span id="coach-hud-sec">35s</span>',
-      '        <span class="coach-timer-badge" id="coach-hud-mode">Hold Stretch</span>',
-      '      </div>',
-      '    </div>',
-      '    <button type="button" id="coach-greet-pill">👋 Tap to Hear Greeting</button>',
-      '    <div class="coach-view-bar">',
-      '      <button type="button" class="coach-view-btn active" data-view="meet">Jacket</button>',
-      '      <button type="button" class="coach-view-btn" data-view="closeup">Close-Up</button>',
-      '      <button type="button" class="coach-view-btn" data-view="full">Full Body</button>',
-      '    </div>',
-      '    <div class="coach-progress-track" id="coach-progress-track">',
-      '      <div class="coach-progress-fill" id="coach-progress-fill"></div>',
-      '    </div>',
-      '  </div>',
-      '  <div class="coach-body" id="coach-body">',
-      '    <div>',
-      '      <div class="coach-section-label"><span>Ask Coach or Log by Voice</span><span id="coach-ai-badge" style="font-size:.7rem;color:#64748b;">Offline + AI Ready</span></div>',
-      '      <div class="coach-ask-row">',
-      '        <input type="text" id="coach-ask-input" placeholder="Ask about energy, gentle stretches, sleep..." />',
-      '        <button type="button" id="coach-ask-mic" class="coach-btn coach-btn-soft" title="Speak">🎤</button>',
-      '        <button type="button" id="coach-ask-send" class="coach-btn coach-btn-primary">Send</button>',
-      '      </div>',
-      '      <div id="coach-reply-box" style="margin-top:8px;"></div>',
-      '    </div>',
-      '    <div id="coach-active-step-card">',
-      '      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">',
-      '        <strong id="coach-step-title" style="color:#9a3412;font-size:.95rem;">Step 1</strong>',
-      '        <span id="coach-step-timer" style="background:#ea580c;color:#fff;font-weight:800;font-size:.82rem;padding:3px 10px;border-radius:999px;">35s</span>',
-      '      </div>',
-      '      <div id="coach-step-desc" style="font-size:.88rem;color:#334155;line-height:1.4;"></div>',
-      '      <div class="coach-step-controls">',
-      '        <button type="button" id="coach-step-pause" class="coach-btn coach-btn-soft">Pause</button>',
-      '        <button type="button" id="coach-step-next" class="coach-btn coach-btn-soft">Next Step</button>',
-      '        <button type="button" id="coach-step-done" class="coach-btn coach-btn-primary">Done</button>',
-      '      </div>',
-      '    </div>',
-      '    <div>',
-      '      <div class="coach-section-label"><span>Guided Movement Routines</span></div>',
-      '      <div id="coach-routines-list"></div>',
-      '    </div>',
-      '    <div>',
-      '      <button type="button" id="coach-voice-toggle" class="coach-voice-toggle">',
-      '        <span>🎙️ Voice &amp; AI Key Setup</span>',
-      '        <span id="coach-voice-arrow">Show ▼</span>',
-      '      </button>',
-      '      <div id="coach-voice-panel" style="margin-top:8px;">',
-      '        <div id="family-voice-picker-mount"></div>',
-      '        <div id="family-voice-picker"></div>',
-      '        <div id="coach-fallback-keys"></div>',
-      '      </div>',
-      '    </div>',
-      '  </div>',
-      '</div>'
-    ].join('');
+    overlay.innerHTML = `
+      <div id="coach-drawer-card" role="dialog" aria-label="Leanne's Wellness Coach">
+        <div class="coach-header">
+          <div>
+            <div class="coach-header-title">Leanne's Wellness Coach</div>
+            <div class="coach-header-sub">Gentle Movement &amp; Everyday Support</div>
+          </div>
+          <div class="coach-header-actions">
+            <button type="button" id="coach-tv-toggle" class="coach-tv-btn">TV View</button>
+            <button type="button" id="coach-drawer-close" class="coach-close-btn" aria-label="Close">✕</button>
+          </div>
+        </div>
+
+        <div id="coach-stage-wrap" class="coach-stage-wrap view-meet">
+          <div class="coach-hud-top-left">
+            <span class="coach-live-dot"></span>
+            <span id="coach-hud-status">LIVE • Coach Ready</span>
+            <span class="coach-eq-bars"><span></span><span></span><span></span></span>
+          </div>
+
+          <div id="coach-hud-top-right" class="coach-hud-top-right">
+            <span id="coach-hud-timer-num" class="coach-hud-timer-num">35s</span>
+            <span>•</span>
+            <span id="coach-hud-mode-label">HOLD STRETCH</span>
+          </div>
+
+          <!-- Portrait layers (Jacket & Close-Up) -->
+          <img id="coach-portrait-img" class="coach-media-layer coach-portrait-layer" src="${IMAGE_ASSETS.smile}" alt="Wellness Coach" style="opacity: 1; z-index: 2;" />
+          <video id="coach-talk-video" class="coach-media-layer coach-talk-layer" src="${VIDEO_ASSETS.talk}" muted playsinline loop preload="auto" style="opacity: 0; z-index: 3;"></video>
+
+          <!-- Full-body layers (Full Body & Routines) -->
+          <img id="coach-full-img" class="coach-media-layer coach-full-layer" src="${IMAGE_ASSETS.full}" alt="Full Body Coach" style="opacity: 0; z-index: 4;" />
+          <video id="coach-full-video" class="coach-media-layer coach-full-layer" muted playsinline preload="auto" style="opacity: 0; z-index: 5;"></video>
+
+          <button type="button" id="coach-greet-pill" class="coach-greet-pill">
+            <span>👋</span><span>Tap to Hear Greeting</span>
+          </button>
+
+          <div class="coach-view-switcher" role="group" aria-label="Camera View">
+            <button type="button" class="coach-view-btn active" data-view="meet">Jacket</button>
+            <button type="button" class="coach-view-btn" data-view="closeup">Close-Up</button>
+            <button type="button" class="coach-view-btn" data-view="full">Full Body</button>
+          </div>
+
+          <div id="coach-progress-track" class="coach-progress-track">
+            <div id="coach-progress-fill" class="coach-progress-fill"></div>
+          </div>
+        </div>
+
+        <div id="coach-body">
+          <div>
+            <div class="coach-section-label">
+              <span>ASK COACH OR LOG BY VOICE</span>
+              <span style="color:#15803d;font-size:0.68rem;">OFFLINE + AI READY</span>
+            </div>
+            <div class="coach-ask-row">
+              <input id="coach-ask-input" type="text" placeholder="Ask about energy, gentle stretches, sleep..." />
+              <button type="button" id="coach-ask-mic" title="Voice Input">🎤</button>
+              <button type="button" id="coach-ask-send">Send</button>
+            </div>
+          </div>
+
+          <div id="coach-reply-box" style="display:none;"></div>
+
+          <div>
+            <div class="coach-section-label">
+              <span>GUIDED MOVEMENT ROUTINES</span>
+            </div>
+            <div id="coach-routines-list"></div>
+          </div>
+
+          <div class="coach-voice-toggle-row">
+            <span style="font-size:0.78rem;color:#6b7280;font-weight:600;">Voice &amp; AI Key Settings</span>
+            <button type="button" id="coach-voice-toggle-btn" style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:999px;padding:4px 12px;font-size:0.76rem;font-weight:700;cursor:pointer;">Voice &amp; Key ▾</button>
+          </div>
+
+          <div id="coach-voice-settings-panel">
+            <div id="family-voice-picker-mount"></div>
+            <div id="family-voice-picker"></div>
+            <div id="coach-fallback-keys"></div>
+          </div>
+        </div>
+      </div>
+    `;
 
     document.body.appendChild(overlay);
 
-    els.overlay = overlay;
-    els.card = document.getElementById('coach-drawer-card');
-    els.tvBtn = document.getElementById('coach-tv-btn');
-    els.closeBtn = document.getElementById('coach-close-btn');
-    els.portraitImg = document.getElementById('coach-portrait-img');
-    els.talkVideo = document.getElementById('coach-talk-video');
-    els.fullImg = document.getElementById('coach-full-img');
-    els.fullVideo = document.getElementById('coach-full-video');
-    els.statusText = document.getElementById('coach-status-text');
-    els.eqBars = document.querySelectorAll('#coach-eq span');
-    els.timerHud = document.getElementById('coach-timer-hud');
-    els.hudSec = document.getElementById('coach-hud-sec');
-    els.hudMode = document.getElementById('coach-hud-mode');
-    els.greetPill = document.getElementById('coach-greet-pill');
-    els.viewBtns = document.querySelectorAll('.coach-view-btn');
-    els.progressTrack = document.getElementById('coach-progress-track');
-    els.progressFill = document.getElementById('coach-progress-fill');
-    els.voiceToggle = document.getElementById('coach-voice-toggle');
-    els.voicePanel = document.getElementById('coach-voice-panel');
-    els.voiceArrow = document.getElementById('coach-voice-arrow');
+    const card = document.getElementById('coach-drawer-card');
+    card.addEventListener('click', (e) => e.stopPropagation());
 
-    els.card.addEventListener('click', function (e) {
-      e.stopPropagation();
-    });
-
-    overlay.addEventListener('click', function () {
-      closeDrawer();
-    });
-
-    els.closeBtn.addEventListener('click', function (e) {
+    overlay.addEventListener('click', () => closeDrawer());
+    document.getElementById('coach-drawer-close').addEventListener('click', (e) => {
       e.stopPropagation();
       closeDrawer();
     });
 
-    els.tvBtn.addEventListener('click', function (e) {
+    document.getElementById('coach-tv-toggle').addEventListener('click', (e) => {
       e.stopPropagation();
       setTvMode(!state.tvMode);
     });
 
-    els.viewBtns.forEach(function (btn) {
-      btn.addEventListener('click', function (e) {
+    document.querySelectorAll('.coach-view-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        setViewMode(btn.getAttribute('data-view') || 'meet');
+        setViewMode(btn.getAttribute('data-view'));
       });
     });
 
-    els.greetPill.addEventListener('click', function (e) {
+    const greetPill = document.getElementById('coach-greet-pill');
+    greetPill.addEventListener('click', (e) => {
       e.stopPropagation();
-      els.greetPill.classList.add('hidden');
-      state.greetedOnce = true;
-      if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
-        setSpeaking(true);
-        Promise.resolve(window.FamilyVoice.speak(GREETING_TEXT)).finally(function () {
-          setSpeaking(false);
-        });
-      }
+      triggerGreeting();
     });
 
-    els.voiceToggle.addEventListener('click', function (e) {
+    const voiceToggleBtn = document.getElementById('coach-voice-toggle-btn');
+    const voicePanel = document.getElementById('coach-voice-settings-panel');
+    voiceToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      var open = els.voicePanel.classList.toggle('open');
-      els.voiceArrow.textContent = open ? 'Hide ▲' : 'Show ▼';
-      if (open && window.FamilyVoice && typeof window.FamilyVoice.mountPicker === 'function') {
-        var mount = document.getElementById('family-voice-picker-mount');
-        if (mount && !mount.hasChildNodes()) {
-          window.FamilyVoice.mountPicker(mount);
-        }
-      }
+      const willOpen = !voicePanel.classList.contains('open');
+      voicePanel.classList.toggle('open', willOpen);
+      voiceToggleBtn.textContent = willOpen ? 'Hide ▲' : 'Voice & Key ▾';
     });
+  }
 
-    if (els.talkVideo) {
-      els.talkVideo.muted = true;
-      els.talkVideo.playsInline = true;
+  function probeVideos() {
+    Object.keys(VIDEO_ASSETS).forEach((key) => {
+      const url = VIDEO_ASSETS[key];
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.muted = true;
+      probe.onloadedmetadata = () => {
+        state.videoAvailable[key] = true;
+        if (state.viewMode === 'full') {
+          syncFullBodyMedia();
+        }
+      };
+      probe.onerror = () => {
+        state.videoAvailable[key] = false;
+      };
+      probe.src = url;
+    });
+  }
+
+  function classifyExercise(labelText) {
+    const s = String(labelText || '').toLowerCase();
+    if (!s) {
+      return { key: 'idle', mode: 'idle', badge: 'Coach Ready', img: IMAGE_ASSETS.full };
     }
-    if (els.fullVideo) {
-      els.fullVideo.muted = true;
-      els.fullVideo.playsInline = true;
+    if (/(squat|knee|chair|balance|march|heel|calf|leg|step)/.test(s)) {
+      return { key: 'squat', mode: 'pace', badge: 'FOLLOW PACE', img: IMAGE_ASSETS.squat };
     }
-
-    startHoldWatchdog();
-    startTimerSyncObserver();
-    applyStageVisuals();
+    if (/(roll|shrug|circle|swing)/.test(s)) {
+      return { key: 'arms', mode: 'pace', badge: 'FOLLOW PACE', img: IMAGE_ASSETS.arms };
+    }
+    if (/(breath|inhale|exhale|calm|relax|wind|tension|heart|belly)/.test(s)) {
+      return { key: 'breathe', mode: 'pace', badge: 'SLOW BREATH', img: IMAGE_ASSETS.breathe };
+    }
+    if (/(side|bend|twist|torso)/.test(s)) {
+      return { key: 'arms', mode: 'hold', badge: 'HOLD STRETCH', img: IMAGE_ASSETS.sidebend };
+    }
+    if (/(arm|reach|overhead|shoulder|stretch|neck|tilt|chest|open|wake)/.test(s)) {
+      return { key: 'arms', mode: 'hold', badge: 'HOLD STRETCH', img: IMAGE_ASSETS.arms };
+    }
+    return { key: 'arms', mode: 'hold', badge: 'HOLD STRETCH', img: IMAGE_ASSETS.arms };
   }
 
-  function startHoldWatchdog() {
-    if (holdWatchdog) clearInterval(holdWatchdog);
-    holdWatchdog = setInterval(function () {
-      if (!els.fullVideo || state.viewMode !== 'full') return;
-      if (!state.availableVideos[state.poseKey]) return;
+  function syncFullBodyMedia() {
+    const fullImg = document.getElementById('coach-full-img');
+    const fullVid = document.getElementById('coach-full-video');
+    if (!fullImg || !fullVid) return;
 
-      if (state.routinePaused) {
-        if (!els.fullVideo.paused) els.fullVideo.pause();
-        return;
+    if (state.viewMode !== 'full') {
+      fullImg.style.opacity = '0';
+      fullVid.style.opacity = '0';
+      if (!fullVid.paused) {
+        try { fullVid.pause(); } catch (_) {}
       }
-
-      if (state.routineActive && state.isStaticHold) {
-        var dur = els.fullVideo.duration || 5;
-        var holdTarget = Math.min(2.25, dur * 0.45);
-        if (!state.holdPaused && els.fullVideo.currentTime >= holdTarget) {
-          els.fullVideo.pause();
-          state.holdPaused = true;
-        }
-      }
-    }, 80);
-  }
-
-  function startTimerSyncObserver() {
-    setInterval(function () {
-      var stepTimerEl = document.getElementById('coach-step-timer');
-      var stepCardEl = document.getElementById('coach-active-step-card');
-      if (!stepTimerEl || !stepCardEl) return;
-
-      var isVisible = stepCardEl.classList.contains('visible') || stepCardEl.style.display === 'flex' || stepCardEl.style.display === 'block';
-      if (!isVisible) {
-        if (state.routineActive) {
-          onRoutineComplete();
-        }
-        return;
-      }
-
-      var match = String(stepTimerEl.textContent || '').match(/(\d+)/);
-      if (match) {
-        var sec = parseInt(match[1], 10);
-        if (!isNaN(sec)) {
-          if (sec > state.totalSec) state.totalSec = sec;
-          state.remSec = sec;
-          updateTimerHud();
-        }
-      }
-    }, 300);
-  }
-
-  function updateTimerHud() {
-    if (!els.timerHud) return;
-    if (!state.routineActive) {
-      els.timerHud.classList.remove('visible');
-      els.progressTrack.classList.remove('visible');
       return;
     }
-    els.timerHud.classList.add('visible');
-    els.progressTrack.classList.add('visible');
-    els.hudSec.textContent = state.remSec + 's';
-    els.hudMode.textContent = state.routinePaused ? 'Paused' : (state.isStaticHold ? 'Hold Stretch' : 'Follow Pace');
 
-    var pct = state.totalSec > 0 ? Math.max(0, Math.min(100, (state.remSec / state.totalSec) * 100)) : 100;
-    els.progressFill.style.width = pct + '%';
+    const info = state.routineActive
+      ? classifyExercise(state.routineStepLabel)
+      : { key: 'idle', mode: 'idle', badge: 'Coach Ready', img: IMAGE_ASSETS.full };
+
+    fullImg.src = info.img;
+    const hasVideo = !!state.videoAvailable[info.key];
+
+    if (!hasVideo) {
+      fullImg.style.opacity = '1';
+      fullVid.style.opacity = '0';
+      if (!fullVid.paused) {
+        try { fullVid.pause(); } catch (_) {}
+      }
+      return;
+    }
+
+    const targetSrc = VIDEO_ASSETS[info.key];
+    const currentAttr = fullVid.getAttribute('data-active-key');
+
+    if (currentAttr !== info.key || !fullVid.src.endsWith(targetSrc)) {
+      fullVid.setAttribute('data-active-key', info.key);
+      fullVid.src = targetSrc;
+      fullVid.currentTime = 0;
+    }
+
+    if (state.holdTimer) {
+      clearTimeout(state.holdTimer);
+      state.holdTimer = null;
+    }
+
+    fullImg.style.opacity = '1';
+    fullVid.style.opacity = '1';
+    fullVid.muted = true;
+    fullVid.playsInline = true;
+
+    if (state.routinePaused) {
+      try { fullVid.pause(); } catch (_) {}
+      return;
+    }
+
+    if (info.mode === 'hold') {
+      // Reach the peak stretch smoothly (~2.15s) and hold steady while timer runs
+      fullVid.loop = false;
+      fullVid.playbackRate = 0.92;
+      fullVid.play().catch(() => {});
+      state.holdTimer = setTimeout(() => {
+        if (state.routineActive && !state.routinePaused && state.routineMode === 'hold') {
+          try { fullVid.pause(); } catch (_) {}
+        }
+      }, 2150);
+    } else {
+      // Continuous calm repetitions for squats, rolls, breathing, or idle
+      fullVid.loop = true;
+      fullVid.playbackRate = info.key === 'idle' ? 0.95 : 0.82;
+      fullVid.play().catch(() => {});
+    }
   }
 
-  function applyStageVisuals() {
-    if (!els.portraitImg) return;
-
-    els.viewBtns.forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-view') === state.viewMode);
-    });
-
-    var exprSrc = EXPR_IMAGES[state.expression] || EXPR_IMAGES.smile;
-    if (els.portraitImg.getAttribute('src') !== exprSrc) {
-      els.portraitImg.setAttribute('src', exprSrc);
-    }
-
-    var zoomTransform = state.viewMode === 'closeup' ? 'scale(1.66) translateY(14%)' : 'scale(1) translateY(0)';
-    els.portraitImg.style.transform = zoomTransform;
-    els.talkVideo.style.transform = zoomTransform;
+  function syncPortraitAndTalkMedia() {
+    const portraitImg = document.getElementById('coach-portrait-img');
+    const talkVid = document.getElementById('coach-talk-video');
+    const stage = document.getElementById('coach-stage-wrap');
+    if (!portraitImg || !talkVid || !stage) return;
 
     if (state.viewMode === 'full') {
-      els.portraitImg.style.opacity = '0';
-      els.talkVideo.style.opacity = '0';
-      if (!els.talkVideo.paused) els.talkVideo.pause();
-
-      var hasVideo = !!state.availableVideos[state.poseKey];
-      var videoSrc = POSE_VIDEOS[state.poseKey] || POSE_VIDEOS.idle;
-      var imgSrc = POSE_IMAGES[state.poseKey] || POSE_IMAGES.idle;
-
-      if (hasVideo) {
-        els.fullImg.style.opacity = '0';
-        els.fullVideo.style.opacity = '1';
-        if (els.fullVideo.getAttribute('src') !== videoSrc) {
-          els.fullVideo.setAttribute('src', videoSrc);
-          els.fullVideo.currentTime = 0;
-          state.holdPaused = false;
-        }
-        els.fullVideo.loop = !state.isStaticHold;
-        els.fullVideo.playbackRate = state.isStaticHold ? 0.92 : 0.82;
-
-        if (state.routinePaused || (state.isStaticHold && state.holdPaused)) {
-          if (!els.fullVideo.paused) els.fullVideo.pause();
-        } else {
-          els.fullVideo.play().catch(function () {});
-        }
-      } else {
-        els.fullVideo.style.opacity = '0';
-        if (!els.fullVideo.paused) els.fullVideo.pause();
-        if (els.fullImg.getAttribute('src') !== imgSrc) {
-          els.fullImg.setAttribute('src', imgSrc);
-        }
-        els.fullImg.style.opacity = '1';
+      portraitImg.style.opacity = '0';
+      talkVid.style.opacity = '0';
+      if (!talkVid.paused) {
+        try { talkVid.pause(); } catch (_) {}
       }
-    } else {
-      els.fullImg.style.opacity = '0';
-      els.fullVideo.style.opacity = '0';
-      if (!els.fullVideo.paused) els.fullVideo.pause();
+      return;
+    }
 
+    // Choose portrait expression
+    if (state.expression === 'calm') {
+      portraitImg.src = IMAGE_ASSETS.calm;
+    } else if (state.listening || state.expression === 'listen') {
+      portraitImg.src = IMAGE_ASSETS.listen;
+    } else {
+      portraitImg.src = IMAGE_ASSETS.smile;
+    }
+
+    portraitImg.style.opacity = '1';
+
+    if (state.speaking && state.videoAvailable.talk) {
+      talkVid.muted = true;
+      talkVid.playsInline = true;
+      talkVid.loop = true;
+      talkVid.playbackRate = 1.0;
+      talkVid.style.opacity = '1';
+      talkVid.play().catch(() => {});
+    } else {
+      talkVid.style.opacity = '0';
+      if (!talkVid.paused) {
+        try { talkVid.pause(); } catch (_) {}
+      }
+    }
+  }
+
+  function updateHud() {
+    const statusEl = document.getElementById('coach-hud-status');
+    const rightHud = document.getElementById('coach-hud-top-right');
+    const timerNum = document.getElementById('coach-hud-timer-num');
+    const modeLabel = document.getElementById('coach-hud-mode-label');
+    const progressTrack = document.getElementById('coach-progress-track');
+    const progressFill = document.getElementById('coach-progress-fill');
+
+    if (statusEl) {
       if (state.speaking) {
-        els.portraitImg.style.opacity = '0';
-        els.talkVideo.style.opacity = '1';
-        els.talkVideo.playbackRate = 1.0;
-        els.talkVideo.play().catch(function () {});
+        statusEl.textContent = 'LIVE • Coach Speaking...';
+      } else if (state.routineActive) {
+        statusEl.textContent = state.routinePaused
+          ? 'PAUSED • Routine Paused'
+          : `LIVE • ${state.routineStepLabel || 'Guided Movement'}`;
+      } else if (state.listening) {
+        statusEl.textContent = 'LIVE • Listening...';
       } else {
-        els.talkVideo.style.opacity = '0';
-        if (!els.talkVideo.paused) {
-          els.talkVideo.pause();
-          els.talkVideo.currentTime = 0;
-        }
-        els.portraitImg.style.opacity = '1';
+        statusEl.textContent = 'LIVE • Coach Ready';
       }
     }
 
-    if (state.speaking) {
-      els.statusText.textContent = 'LIVE • Coach Speaking...';
-    } else if (state.routineActive) {
-      els.statusText.textContent = state.routinePaused
-        ? 'LIVE • Routine Paused'
-        : 'LIVE • ' + (state.stepTitle || 'Guided Movement');
-    } else {
-      els.statusText.textContent = 'LIVE • Coach Ready';
+    if (rightHud && progressTrack) {
+      if (state.routineActive) {
+        rightHud.classList.add('visible');
+        progressTrack.classList.add('visible');
+        if (timerNum) timerNum.textContent = `${Math.max(0, Math.ceil(state.remainingSeconds))}s`;
+        const info = classifyExercise(state.routineStepLabel);
+        if (modeLabel) modeLabel.textContent = state.routinePaused ? 'PAUSED' : info.badge;
+        const pct = state.totalSeconds > 0
+          ? Math.max(0, Math.min(100, (state.remainingSeconds / state.totalSeconds) * 100))
+          : 100;
+        if (progressFill) progressFill.style.width = `${pct}%`;
+      } else {
+        rightHud.classList.remove('visible');
+        progressTrack.classList.remove('visible');
+      }
     }
-
-    updateTimerHud();
   }
 
   function setViewMode(mode) {
-    if (mode !== 'meet' && mode !== 'closeup' && mode !== 'full') mode = 'meet';
-    state.viewMode = mode;
-    applyStageVisuals();
+    const valid = mode === 'closeup' || mode === 'full' ? mode : 'meet';
+    state.viewMode = valid;
+    const stage = document.getElementById('coach-stage-wrap');
+    if (stage) {
+      stage.classList.remove('view-meet', 'view-closeup', 'view-full');
+      stage.classList.add(`view-${valid}`);
+    }
+    document.querySelectorAll('.coach-view-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-view') === valid);
+    });
+    syncPortraitAndTalkMedia();
+    syncFullBodyMedia();
+    updateHud();
   }
 
   function setTvMode(enabled) {
     state.tvMode = !!enabled;
-    if (els.card) els.card.classList.toggle('tv-mode', state.tvMode);
-    if (els.tvBtn) els.tvBtn.classList.toggle('active', state.tvMode);
+    const card = document.getElementById('coach-drawer-card');
+    const btn = document.getElementById('coach-tv-toggle');
+    if (card) card.classList.toggle('tv-mode', state.tvMode);
+    if (btn) btn.classList.toggle('active', state.tvMode);
     if (state.tvMode && state.viewMode !== 'full') {
       setViewMode('full');
     }
@@ -483,106 +774,131 @@
 
   function setSpeaking(isSpeaking) {
     state.speaking = !!isSpeaking;
-    if (!state.speaking) {
-      state.audioStarted = false;
-      updateEqBars(0);
-    }
-    applyStageVisuals();
-  }
-
-  function updateEqBars(level) {
-    if (!els.eqBars) return;
-    var lv = Math.max(0, Math.min(1, Number(level) || 0));
-    els.eqBars.forEach(function (bar, i) {
-      var h = lv > 0.03 ? Math.round(4 + lv * (8 + (i % 3) * 4)) : 3;
-      bar.style.height = h + 'px';
-    });
+    const stage = document.getElementById('coach-stage-wrap');
+    if (stage) stage.classList.toggle('is-speaking', state.speaking);
+    syncPortraitAndTalkMedia();
+    updateHud();
   }
 
   function setAudioLevel(level) {
-    var lv = Number(level) || 0;
-    state.audioLevel = lv;
-    updateEqBars(lv);
-
-    if (lv > 0.035) {
-      state.audioStarted = true;
-      if (!state.speaking) {
-        state.speaking = true;
-        applyStageVisuals();
+    const num = Number(level) || 0;
+    if (num > 0.035) {
+      if (state.silenceTimer) {
+        clearTimeout(state.silenceTimer);
+        state.silenceTimer = null;
       }
-      if (silenceTimer) clearTimeout(silenceTimer);
-      silenceTimer = setTimeout(function () {
-        if (state.speaking) {
-          setSpeaking(false);
-        }
-      }, 360);
+      if (!state.speaking) setSpeaking(true);
+      state.silenceTimer = setTimeout(() => {
+        setSpeaking(false);
+      }, 340);
     }
-  }
-
-  function setExpression(expr) {
-    if (!EXPR_IMAGES[expr]) expr = 'smile';
-    state.expression = expr;
-    applyStageVisuals();
   }
 
   function setListening(isListening) {
-    setExpression(isListening ? 'listen' : 'smile');
+    state.listening = !!isListening;
+    state.expression = state.listening ? 'listen' : 'smile';
+    syncPortraitAndTalkMedia();
+    updateHud();
   }
 
-  function onRoutineStep(stepOrTitle, durationSec) {
-    var title = typeof stepOrTitle === 'object' && stepOrTitle !== null
-      ? (stepOrTitle.title || stepOrTitle.name || '')
-      : String(stepOrTitle || '');
-    var sec = typeof stepOrTitle === 'object' && stepOrTitle !== null
-      ? Number(stepOrTitle.duration || stepOrTitle.seconds || durationSec || 35)
-      : Number(durationSec || 35);
+  function setExpression(expr) {
+    state.expression = expr || 'smile';
+    syncPortraitAndTalkMedia();
+  }
 
-    var info = classifyExercise(title);
-    state.routineActive = true;
-    state.routinePaused = false;
-    state.stepTitle = title;
-    state.poseKey = info.poseKey;
-    state.isStaticHold = info.isStaticHold;
-    state.holdPaused = false;
-    state.totalSec = sec > 0 ? sec : 35;
-    state.remSec = state.totalSec;
-    state.expression = info.poseKey === 'breathe' ? 'calm' : 'smile';
+  function onRoutineStep(stepArg, idxArg) {
+    let label = '';
+    let duration = 35;
 
-    if (els.fullVideo) {
-      els.fullVideo.currentTime = 0;
+    if (typeof stepArg === 'string') {
+      label = stepArg;
+    } else if (stepArg && typeof stepArg === 'object') {
+      label = stepArg.title || stepArg.name || stepArg.label || stepArg.cue || '';
+      duration = Number(stepArg.duration || stepArg.seconds || 35) || 35;
     }
 
-    setViewMode('full');
+    if (!label) {
+      const domTitle = document.getElementById('coach-step-title');
+      if (domTitle) label = domTitle.textContent.trim();
+    }
+
+    const info = classifyExercise(label);
+    state.routineActive = true;
+    state.routinePaused = false;
+    state.routineStepLabel = label || 'Guided Movement';
+    state.routineStepKey = info.key;
+    state.routineMode = info.mode;
+    state.totalSeconds = duration;
+    state.remainingSeconds = duration;
+
+    const greetPill = document.getElementById('coach-greet-pill');
+    if (greetPill) greetPill.classList.add('hidden');
+
+    if (state.viewMode !== 'full') {
+      setViewMode('full');
+    } else {
+      syncFullBodyMedia();
+    }
+    updateHud();
+  }
+
+  function onRoutineTick(remaining, total) {
+    if (typeof remaining === 'number') state.remainingSeconds = remaining;
+    if (typeof total === 'number' && total > 0) state.totalSeconds = total;
+    updateHud();
   }
 
   function onRoutinePause(paused) {
-    state.routinePaused = !!paused;
-    applyStageVisuals();
+    state.routinePaused = paused === undefined ? !state.routinePaused : !!paused;
+    syncFullBodyMedia();
+    updateHud();
   }
 
   function onRoutineComplete() {
     state.routineActive = false;
     state.routinePaused = false;
-    state.poseKey = 'idle';
-    state.isStaticHold = false;
-    state.holdPaused = false;
-    state.expression = 'smile';
-    applyStageVisuals();
+    state.routineStepLabel = '';
+    state.routineMode = 'idle';
+    if (state.holdTimer) {
+      clearTimeout(state.holdTimer);
+      state.holdTimer = null;
+    }
+    syncFullBodyMedia();
+    updateHud();
+  }
+
+  function triggerGreeting(customText) {
+    const text = (typeof customText === 'string' && customText.trim()) ? customText.trim() : GREETING_TEXT;
+    state.greetingPlayed = true;
+    state.audioUnlocked = true;
+
+    const pill = document.getElementById('coach-greet-pill');
+    if (pill) pill.classList.add('hidden');
+
+    if (window.FamilyVoice && typeof window.FamilyVoice.speak === 'function') {
+      setSpeaking(true);
+      Promise.resolve(window.FamilyVoice.speak(text))
+        .catch(() => {})
+        .finally(() => {
+          setTimeout(() => setSpeaking(false), 260);
+        });
+    }
   }
 
   function openDrawer() {
-    buildDrawer();
+    buildDrawerDOM();
+    const overlay = document.getElementById('coach-drawer-overlay');
+    if (overlay) overlay.classList.add('open');
     state.isOpen = true;
-    if (els.overlay) els.overlay.classList.add('open');
-    if (els.greetPill && !state.greetedOnce) {
-      els.greetPill.classList.remove('hidden');
-    }
-    applyStageVisuals();
+    syncPortraitAndTalkMedia();
+    syncFullBodyMedia();
+    updateHud();
   }
 
   function closeDrawer() {
+    const overlay = document.getElementById('coach-drawer-overlay');
+    if (overlay) overlay.classList.remove('open');
     state.isOpen = false;
-    if (els.overlay) els.overlay.classList.remove('open');
     setSpeaking(false);
   }
 
@@ -591,63 +907,101 @@
     else openDrawer();
   }
 
+  // Watch DOM directly so routine step changes & timer ticks ALWAYS update the top stage
+  function startDomRoutineWatcher() {
+    if (state.domWatcherTimer) return;
+    state.domWatcherTimer = setInterval(() => {
+      const titleEl = document.getElementById('coach-step-title');
+      const timerEl = document.getElementById('coach-step-timer');
+      const cardEl = document.getElementById('coach-active-step-card') || (titleEl ? titleEl.parentElement : null);
+
+      const isStepVisible = !!(titleEl && titleEl.textContent.trim() && (!cardEl || cardEl.style.display !== 'none'));
+
+      if (isStepVisible) {
+        const titleText = titleEl.textContent.trim();
+        const timerText = timerEl ? timerEl.textContent.trim() : '';
+        const secMatch = timerText.match(/(\d+)/);
+        const secs = secMatch ? parseInt(secMatch[1], 10) : state.remainingSeconds;
+
+        if (!state.routineActive || state.routineStepLabel !== titleText) {
+          onRoutineStep({ title: titleText, duration: secs || 35 });
+        } else if (typeof secs === 'number' && !Number.isNaN(secs)) {
+          if (secs > state.totalSeconds) state.totalSeconds = secs;
+          state.remainingSeconds = secs;
+          updateHud();
+        }
+      } else if (state.routineActive) {
+        onRoutineComplete();
+      }
+    }, 300);
+  }
+
   function bindHostButtons() {
-    document.addEventListener('click', function (e) {
-      var target = e.target;
-      if (!target || (els.overlay && els.overlay.contains(target))) return;
-      var btn = target.closest('button, a, [role="button"], .coach-fab, #coach-status-pill');
+    document.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (target.closest && target.closest('#coach-drawer-overlay')) return;
+
+      const btn = target.closest('button, a, [role="button"], .coach-fab, #coach-fab, #open-coach-btn');
       if (!btn) return;
-      var txt = String(btn.textContent || btn.getAttribute('aria-label') || '').toLowerCase();
-      if (btn.id === 'coach-open-btn' || btn.id === 'coach-status-pill' || /coach ready|3d wellness coach|wellness coach/.test(txt)) {
+      const txt = (btn.textContent || '').trim().toLowerCase();
+      const id = (btn.id || '').toLowerCase();
+
+      if (
+        id.includes('coach') ||
+        txt === 'open →' ||
+        txt === 'open' && btn.closest('[class*="coach"], [id*="coach"]') ||
+        txt.includes('coach ready') ||
+        txt.includes('wellness coach')
+      ) {
         e.preventDefault();
         openDrawer();
       }
     }, true);
   }
 
-  function attachVoiceListeners() {
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
+  function hookVoiceLevels() {
+    let attempts = 0;
+    const poll = setInterval(() => {
+      attempts++;
       if (window.FamilyVoice && typeof window.FamilyVoice.addLevelListener === 'function') {
-        clearInterval(timer);
-        window.FamilyVoice.addLevelListener(function (lv) {
-          setAudioLevel(lv);
-        });
-      } else if (tries > 40) {
-        clearInterval(timer);
+        clearInterval(poll);
+        window.FamilyVoice.addLevelListener((lvl) => setAudioLevel(lvl));
+      } else if (attempts > 40) {
+        clearInterval(poll);
       }
     }, 250);
   }
 
   function init() {
-    buildDrawer();
-    probeVideoAvailability();
+    buildDrawerDOM();
+    probeVideos();
     bindHostButtons();
-    attachVoiceListeners();
+    hookVoiceLevels();
+    startDomRoutineWatcher();
   }
 
   window.CoachUI = {
-    init: init,
+    init,
     open: openDrawer,
-    openDrawer: openDrawer,
+    openDrawer,
     show: openDrawer,
     close: closeDrawer,
-    closeDrawer: closeDrawer,
+    closeDrawer,
     hide: closeDrawer,
     toggle: toggleDrawer,
-    setViewMode: setViewMode,
-    setTvMode: setTvMode,
-    setSpeaking: setSpeaking,
-    setAudioLevel: setAudioLevel,
-    setListening: setListening,
-    setExpression: setExpression,
-    onRoutineStep: onRoutineStep,
-    onRoutinePause: onRoutinePause,
-    onRoutineComplete: onRoutineComplete,
-    greetOnOpen: function () {
-      openDrawer();
-    }
+    setViewMode,
+    setTvMode,
+    setSpeaking,
+    setAudioLevel,
+    setListening,
+    setExpression,
+    onRoutineStep,
+    onRoutineTick,
+    onRoutinePause,
+    onRoutineComplete,
+    greetOnOpen: triggerGreeting,
+    triggerGreeting
   };
 
   if (document.readyState === 'loading') {
