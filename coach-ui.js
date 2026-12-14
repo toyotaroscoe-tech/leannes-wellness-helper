@@ -8,6 +8,9 @@
   let wakeWordActive = false;
   let levelListenerBound = false;
   let currentViewPreset = 'meet';
+  let videoReady = false;
+  let isTalkingNow = false;
+  let stopTalkingTimer = null;
 
   const VIEW_ORDER = ['meet', 'closeup', 'full'];
 
@@ -109,11 +112,16 @@
       }
       @keyframes coachBreath {
         0%, 100% { transform: scale(1) translateY(0px); }
-        50% { transform: scale(1.014) translateY(-2px); }
+        50% { transform: scale(1.015) translateY(-2px); }
       }
       @keyframes coachCloseupBreath {
         0%, 100% { transform: scale(1.58) translateY(15%); }
         50% { transform: scale(1.61) translateY(14.5%); }
+      }
+      @keyframes coachStretchMotion {
+        0%, 100% { transform: scale(1) translateY(0px) rotate(0deg); }
+        25% { transform: scale(1.025) translateY(-5px) rotate(-1.2deg); }
+        75% { transform: scale(1.025) translateY(-5px) rotate(1.2deg); }
       }
       #coach-stage-wrap {
         position: sticky;
@@ -150,7 +158,7 @@
         height: 100%;
         object-fit: contain;
         object-position: center bottom;
-        transition: opacity 0.32s ease, transform 0.35s ease;
+        transition: opacity 0.18s ease, transform 0.32s ease;
         pointer-events: none;
         user-select: none;
       }
@@ -168,14 +176,49 @@
       #coach-stage-wrap.mode-full #coach-photo-jacket {
         opacity: 0;
       }
+      #coach-talk-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        object-position: center bottom;
+        z-index: 5;
+        opacity: 0;
+        transition: opacity 0.14s ease, transform 0.28s ease;
+        pointer-events: none;
+      }
+      #coach-stage-wrap.mode-closeup #coach-talk-video {
+        object-fit: cover;
+        object-position: center 16%;
+        transform: scale(1.58) translateY(15%);
+      }
+      #coach-stage-wrap.coach-speaking #coach-talk-video {
+        opacity: 1;
+      }
       #coach-photo-full {
         opacity: 0;
-        z-index: 3;
+        z-index: 4;
         object-fit: contain;
         object-position: center bottom;
         animation: coachBreath 5.5s ease-in-out infinite;
       }
       #coach-stage-wrap.mode-full #coach-photo-full {
+        opacity: 1;
+      }
+      #coach-drawer.workout-active #coach-stage-wrap.mode-full #coach-photo-full {
+        animation: coachStretchMotion 4.2s ease-in-out infinite;
+      }
+      #coach-stage-wrap.mode-full.coach-speaking #coach-talk-video {
+        width: 112px;
+        height: 112px;
+        inset: auto auto 46px 12px;
+        border-radius: 50%;
+        border: 3px solid #78BE20;
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.35);
+        object-fit: cover;
+        object-position: center 16%;
+        transform: none;
         opacity: 1;
       }
       #coach-voice-bars {
@@ -197,7 +240,7 @@
         position: absolute;
         bottom: 10px;
         left: 12px;
-        z-index: 5;
+        z-index: 6;
         background: rgba(15, 23, 42, 0.80);
         color: #FFFFFF;
         padding: 5px 11px;
@@ -213,7 +256,7 @@
         position: absolute;
         bottom: 10px;
         right: 12px;
-        z-index: 6;
+        z-index: 7;
         display: flex;
         gap: 4px;
         background: rgba(15, 23, 42, 0.80);
@@ -386,6 +429,48 @@
     document.head.appendChild(style);
   }
 
+  function setSpeakingVisual(active) {
+    const stage = document.getElementById('coach-stage-wrap');
+    const vid = document.getElementById('coach-talk-video');
+    if (!stage) return;
+
+    if (active) {
+      if (stopTalkingTimer) {
+        clearTimeout(stopTalkingTimer);
+        stopTalkingTimer = null;
+      }
+      if (!isTalkingNow) {
+        isTalkingNow = true;
+        stage.classList.add('coach-speaking');
+        if (vid) {
+          vid.play().catch(() => {});
+        }
+      }
+    } else if (isTalkingNow && !stopTalkingTimer) {
+      stopTalkingTimer = setTimeout(() => {
+        isTalkingNow = false;
+        stopTalkingTimer = null;
+        stage.classList.remove('coach-speaking');
+        if (vid) {
+          try { vid.pause(); } catch (e) {}
+        }
+      }, 260);
+    }
+  }
+
+  function startSpeechMonitor() {
+    setInterval(() => {
+      const synthSpeaking = ('speechSynthesis' in window) && window.speechSynthesis.speaking;
+      if (synthSpeaking) {
+        setSpeakingVisual(true);
+      } else if (!window.FamilyVoice || !window.FamilyVoice.isSpeaking) {
+        if (isTalkingNow && !stopTalkingTimer) {
+          setSpeakingVisual(false);
+        }
+      }
+    }, 150);
+  }
+
   function buildDOM() {
     if (document.getElementById('coach-drawer')) return;
     injectStyles();
@@ -415,7 +500,8 @@
         </div>
 
         <div id="coach-stage-wrap" class="mode-meet">
-          <img id="coach-photo-jacket" class="coach-photo-layer" src="./coach-avatar.png" alt="Wellness Coach" />
+          <img id="coach-photo-jacket" class="coach-photo-layer" src="./coach-avatar-hd.png" alt="Wellness Coach" />
+          <video id="coach-talk-video" src="./coach-talk.mp4" muted loop playsinline preload="auto" poster="./coach-avatar-hd.png"></video>
           <img id="coach-photo-full" class="coach-photo-layer" src="./coach-full.png" alt="Wellness Coach Full Body" />
           <div id="coach-mouth-badge">
             <span id="coach-mouth-dot"></span>
@@ -479,6 +565,15 @@
     `;
     document.body.appendChild(drawer);
 
+    const jacketImg = document.getElementById('coach-photo-jacket');
+    if (jacketImg) {
+      jacketImg.addEventListener('error', () => {
+        if (!jacketImg.src.endsWith('coach-avatar.png')) {
+          jacketImg.src = './coach-avatar.png';
+        }
+      });
+    }
+
     const fullImg = document.getElementById('coach-photo-full');
     if (fullImg) {
       fullImg.addEventListener('error', () => {
@@ -486,8 +581,16 @@
       });
     }
 
+    const talkVid = document.getElementById('coach-talk-video');
+    if (talkVid) {
+      talkVid.addEventListener('loadeddata', () => { videoReady = true; });
+      talkVid.addEventListener('canplay', () => { videoReady = true; });
+      talkVid.addEventListener('error', () => { videoReady = false; });
+    }
+
     bindEvents();
     bindGlobalLipSync();
+    startSpeechMonitor();
   }
 
   function setCameraView(preset) {
@@ -507,25 +610,20 @@
     });
   }
 
-  function playCoachAnimation() {
-    // Studio photo mode uses smooth CSS breathing + audio-reactive voice bars
-  }
+  function playCoachAnimation() {}
 
   function bindGlobalLipSync() {
     if (levelListenerBound) return;
     const handleLevel = (lvl) => {
       const num = Math.max(0, Math.min(1, Number(lvl) || 0));
       const dot = document.getElementById('coach-mouth-dot');
-      const stage = document.getElementById('coach-stage-wrap');
       const bars = document.querySelectorAll('#coach-voice-bars span');
+
+      setSpeakingVisual(num > 0.03);
 
       if (dot) {
         dot.style.transform = `scale(${1 + num * 1.45})`;
         dot.style.background = num > 0.05 ? '#F37021' : '#78BE20';
-      }
-      if (stage) {
-        if (num > 0.04) stage.classList.add('coach-speaking');
-        else stage.classList.remove('coach-speaking');
       }
       if (bars && bars.length) {
         const weights = [0.65, 1.0, 0.85, 0.55];
@@ -742,6 +840,7 @@
   function closeDrawer() {
     const d = document.getElementById('coach-drawer');
     if (d) d.classList.remove('open');
+    setSpeakingVisual(false);
     isOpen = false;
   }
 
