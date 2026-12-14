@@ -49,6 +49,21 @@
     catcow: 'Spine & Breath Flow'
   };
 
+  function preloadPoseImages() {
+    const urls = [
+      './coach-avatar-hd.png',
+      './coach-full.png',
+      './coach-pose-arms.png',
+      './coach-pose-sidebend.png',
+      './coach-pose-squat.png',
+      './coach-pose-breathe.png'
+    ];
+    urls.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }
+
   function injectStyles() {
     if (document.getElementById('wellness-coach-styles')) return;
     const style = document.createElement('style');
@@ -147,15 +162,15 @@
       }
       @keyframes coachBreath {
         0%, 100% { transform: scale(1) translateY(0px); }
-        50% { transform: scale(1.015) translateY(-2px); }
+        50% { transform: scale(1.012) translateY(-1.5px); }
       }
       @keyframes coachCloseupBreath {
         0%, 100% { transform: scale(1.58) translateY(15%); }
-        50% { transform: scale(1.61) translateY(14.5%); }
+        50% { transform: scale(1.605) translateY(14.5%); }
       }
-      @keyframes coachPosePulse {
+      @keyframes coachSmoothGlide {
         0%, 100% { transform: scale(1) translateY(0px); }
-        50% { transform: scale(1.022) translateY(-3px); }
+        50% { transform: scale(1.018) translateY(-3px); }
       }
       #coach-stage-wrap {
         position: sticky;
@@ -192,7 +207,8 @@
         height: 100%;
         object-fit: contain;
         object-position: center bottom;
-        transition: opacity 0.55s ease-in-out, transform 0.55s ease-in-out;
+        will-change: opacity, transform;
+        transition: opacity 1.15s cubic-bezier(0.4, 0, 0.2, 1), transform 1.15s cubic-bezier(0.4, 0, 0.2, 1);
         pointer-events: none;
         user-select: none;
       }
@@ -219,7 +235,7 @@
         object-position: center bottom;
         z-index: 5;
         opacity: 0;
-        transition: opacity 0.14s ease, transform 0.28s ease;
+        transition: opacity 0.18s ease, transform 0.28s ease;
         pointer-events: none;
       }
       #coach-stage-wrap.mode-closeup #coach-talk-video {
@@ -238,16 +254,13 @@
       #coach-photo-full-pose {
         opacity: 0;
         z-index: 4;
-        animation: coachPosePulse 3.8s ease-in-out infinite;
+        animation: coachSmoothGlide 4.6s ease-in-out infinite;
       }
       #coach-stage-wrap.mode-full #coach-photo-full-base {
         opacity: 1;
       }
       #coach-stage-wrap.mode-full.pose-active #coach-photo-full-pose {
         opacity: 1;
-      }
-      #coach-stage-wrap.mode-full.pose-active #coach-photo-full-base {
-        opacity: 0.15;
       }
       #coach-stage-wrap.mode-full.coach-speaking #coach-talk-video {
         width: 108px;
@@ -513,7 +526,7 @@
         if (vid) {
           try { vid.pause(); } catch (e) {}
         }
-      }, 260);
+      }, 280);
     }
   }
 
@@ -556,8 +569,19 @@
     if (activePoseKey !== key) {
       activePoseKey = key;
       posePhase = 1;
-      poseImg.src = nextSrc;
-      stage.classList.add('pose-active');
+      stage.classList.remove('pose-active');
+      const loader = new Image();
+      loader.onload = () => {
+        poseImg.src = nextSrc;
+        requestAnimationFrame(() => {
+          stage.classList.add('pose-active');
+        });
+      };
+      loader.onerror = () => {
+        poseImg.src = './coach-full.png';
+        stage.classList.add('pose-active');
+      };
+      loader.src = nextSrc;
     }
 
     if (posePill && poseText) {
@@ -575,7 +599,7 @@
         } else {
           stage.classList.remove('pose-active');
         }
-      }, 3400);
+      }, 4500);
     } else if (!isRunning && activeStepRunning) {
       activeStepRunning = false;
       if (poseCycleTimer) {
@@ -589,6 +613,7 @@
   function buildDOM() {
     if (document.getElementById('coach-drawer')) return;
     injectStyles();
+    preloadPoseImages();
 
     const fabWrap = document.createElement('div');
     fabWrap.id = 'coach-fab-wrap';
