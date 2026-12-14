@@ -8,11 +8,46 @@
   let wakeWordActive = false;
   let levelListenerBound = false;
   let currentViewPreset = 'meet';
-  let videoReady = false;
   let isTalkingNow = false;
   let stopTalkingTimer = null;
+  let poseCycleTimer = null;
+  let activePoseKey = 'idle';
+  let activeStepRunning = false;
+  let posePhase = 0;
 
   const VIEW_ORDER = ['meet', 'closeup', 'full'];
+
+  const POSE_SOURCES = {
+    idle: './coach-full.png',
+    stretch: './coach-pose-arms.png',
+    shoulder: './coach-pose-arms.png',
+    wallpush: './coach-pose-arms.png',
+    sidebend: './coach-pose-sidebend.png',
+    twist: './coach-pose-sidebend.png',
+    neck: './coach-pose-sidebend.png',
+    squat: './coach-pose-squat.png',
+    march: './coach-pose-squat.png',
+    calfraise: './coach-pose-squat.png',
+    hiprelease: './coach-pose-squat.png',
+    breathe: './coach-pose-breathe.png',
+    catcow: './coach-pose-breathe.png'
+  };
+
+  const POSE_LABELS = {
+    idle: 'Ready Stance',
+    stretch: 'Overhead Arm Reach',
+    shoulder: 'Shoulder & Arm Reach',
+    wallpush: 'Chest & Arm Opener',
+    sidebend: 'Gentle Side Bend',
+    twist: 'Spinal & Torso Twist',
+    neck: 'Gentle Neck Tilt',
+    squat: 'Low-Impact Squat',
+    march: 'Knee Lift & Squat',
+    calfraise: 'Heel & Toe Raise',
+    hiprelease: 'Hip & Back Stretch',
+    breathe: 'Deep Calming Breath',
+    catcow: 'Spine & Breath Flow'
+  };
 
   function injectStyles() {
     if (document.getElementById('wellness-coach-styles')) return;
@@ -118,10 +153,9 @@
         0%, 100% { transform: scale(1.58) translateY(15%); }
         50% { transform: scale(1.61) translateY(14.5%); }
       }
-      @keyframes coachStretchMotion {
-        0%, 100% { transform: scale(1) translateY(0px) rotate(0deg); }
-        25% { transform: scale(1.025) translateY(-5px) rotate(-1.2deg); }
-        75% { transform: scale(1.025) translateY(-5px) rotate(1.2deg); }
+      @keyframes coachPosePulse {
+        0%, 100% { transform: scale(1) translateY(0px); }
+        50% { transform: scale(1.022) translateY(-3px); }
       }
       #coach-stage-wrap {
         position: sticky;
@@ -141,12 +175,12 @@
       }
       #coach-drawer.workout-active #coach-stage-wrap,
       #coach-drawer.view-full #coach-stage-wrap {
-        min-height: 385px;
-        height: 385px;
+        min-height: 395px;
+        height: 395px;
       }
       #coach-drawer.tv-mode #coach-stage-wrap {
-        min-height: 460px;
-        height: 460px;
+        min-height: 475px;
+        height: 475px;
       }
       #coach-stage-wrap.coach-speaking {
         box-shadow: inset 0 0 0 3px #78BE20;
@@ -158,7 +192,7 @@
         height: 100%;
         object-fit: contain;
         object-position: center bottom;
-        transition: opacity 0.18s ease, transform 0.32s ease;
+        transition: opacity 0.55s ease-in-out, transform 0.55s ease-in-out;
         pointer-events: none;
         user-select: none;
       }
@@ -196,22 +230,28 @@
       #coach-stage-wrap.coach-speaking #coach-talk-video {
         opacity: 1;
       }
-      #coach-photo-full {
+      #coach-photo-full-base {
         opacity: 0;
-        z-index: 4;
-        object-fit: contain;
-        object-position: center bottom;
+        z-index: 3;
         animation: coachBreath 5.5s ease-in-out infinite;
       }
-      #coach-stage-wrap.mode-full #coach-photo-full {
+      #coach-photo-full-pose {
+        opacity: 0;
+        z-index: 4;
+        animation: coachPosePulse 3.8s ease-in-out infinite;
+      }
+      #coach-stage-wrap.mode-full #coach-photo-full-base {
         opacity: 1;
       }
-      #coach-drawer.workout-active #coach-stage-wrap.mode-full #coach-photo-full {
-        animation: coachStretchMotion 4.2s ease-in-out infinite;
+      #coach-stage-wrap.mode-full.pose-active #coach-photo-full-pose {
+        opacity: 1;
+      }
+      #coach-stage-wrap.mode-full.pose-active #coach-photo-full-base {
+        opacity: 0.15;
       }
       #coach-stage-wrap.mode-full.coach-speaking #coach-talk-video {
-        width: 112px;
-        height: 112px;
+        width: 108px;
+        height: 108px;
         inset: auto auto 46px 12px;
         border-radius: 50%;
         border: 3px solid #78BE20;
@@ -220,6 +260,25 @@
         object-position: center 16%;
         transform: none;
         opacity: 1;
+      }
+      #coach-pose-pill {
+        position: absolute;
+        top: 10px;
+        left: 12px;
+        z-index: 6;
+        background: rgba(15, 23, 42, 0.78);
+        color: #FFFFFF;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        pointer-events: none;
+      }
+      #coach-stage-wrap.mode-full #coach-pose-pill.visible {
+        display: inline-flex;
       }
       #coach-voice-bars {
         display: inline-flex;
@@ -471,6 +530,62 @@
     }, 150);
   }
 
+  function updateExercisePose(animKey, isRunning) {
+    const stage = document.getElementById('coach-stage-wrap');
+    const poseImg = document.getElementById('coach-photo-full-pose');
+    const posePill = document.getElementById('coach-pose-pill');
+    const poseText = document.getElementById('coach-pose-text');
+    if (!stage || !poseImg) return;
+
+    const key = animKey && POSE_SOURCES[animKey] ? animKey : 'idle';
+    const nextSrc = POSE_SOURCES[key] || './coach-full.png';
+    const nextLabel = POSE_LABELS[key] || 'Guided Form';
+
+    if (key === 'idle') {
+      activePoseKey = 'idle';
+      activeStepRunning = false;
+      if (poseCycleTimer) {
+        clearInterval(poseCycleTimer);
+        poseCycleTimer = null;
+      }
+      stage.classList.remove('pose-active');
+      if (posePill) posePill.classList.remove('visible');
+      return;
+    }
+
+    if (activePoseKey !== key) {
+      activePoseKey = key;
+      posePhase = 1;
+      poseImg.src = nextSrc;
+      stage.classList.add('pose-active');
+    }
+
+    if (posePill && poseText) {
+      posePill.classList.add('visible');
+      poseText.textContent = isRunning ? `${nextLabel} (Follow Along)` : `${nextLabel} (Paused)`;
+    }
+
+    if (isRunning && !activeStepRunning) {
+      activeStepRunning = true;
+      if (poseCycleTimer) clearInterval(poseCycleTimer);
+      poseCycleTimer = setInterval(() => {
+        posePhase = posePhase === 1 ? 0 : 1;
+        if (posePhase === 1) {
+          stage.classList.add('pose-active');
+        } else {
+          stage.classList.remove('pose-active');
+        }
+      }, 3400);
+    } else if (!isRunning && activeStepRunning) {
+      activeStepRunning = false;
+      if (poseCycleTimer) {
+        clearInterval(poseCycleTimer);
+        poseCycleTimer = null;
+      }
+      stage.classList.add('pose-active');
+    }
+  }
+
   function buildDOM() {
     if (document.getElementById('coach-drawer')) return;
     injectStyles();
@@ -502,7 +617,12 @@
         <div id="coach-stage-wrap" class="mode-meet">
           <img id="coach-photo-jacket" class="coach-photo-layer" src="./coach-avatar-hd.png" alt="Wellness Coach" />
           <video id="coach-talk-video" src="./coach-talk.mp4" muted loop playsinline preload="auto" poster="./coach-avatar-hd.png"></video>
-          <img id="coach-photo-full" class="coach-photo-layer" src="./coach-full.png" alt="Wellness Coach Full Body" />
+          <img id="coach-photo-full-base" class="coach-photo-layer" src="./coach-full.png" alt="Wellness Coach Full Body" />
+          <img id="coach-photo-full-pose" class="coach-photo-layer" src="./coach-pose-arms.png" alt="Wellness Coach Exercise Demonstration" />
+          <div id="coach-pose-pill">
+            <span style="width:7px; height:7px; border-radius:50%; background:#F37021; display:inline-block;"></span>
+            <span id="coach-pose-text">Follow Along</span>
+          </div>
           <div id="coach-mouth-badge">
             <span id="coach-mouth-dot"></span>
             <span id="coach-status-label">Ready when you are</span>
@@ -574,18 +694,18 @@
       });
     }
 
-    const fullImg = document.getElementById('coach-photo-full');
-    if (fullImg) {
-      fullImg.addEventListener('error', () => {
-        fullImg.src = './coach-avatar.png';
+    const fullBaseImg = document.getElementById('coach-photo-full-base');
+    if (fullBaseImg) {
+      fullBaseImg.addEventListener('error', () => {
+        fullBaseImg.src = './coach-avatar.png';
       });
     }
 
-    const talkVid = document.getElementById('coach-talk-video');
-    if (talkVid) {
-      talkVid.addEventListener('loadeddata', () => { videoReady = true; });
-      talkVid.addEventListener('canplay', () => { videoReady = true; });
-      talkVid.addEventListener('error', () => { videoReady = false; });
+    const fullPoseImg = document.getElementById('coach-photo-full-pose');
+    if (fullPoseImg) {
+      fullPoseImg.addEventListener('error', () => {
+        fullPoseImg.src = './coach-full.png';
+      });
     }
 
     bindEvents();
@@ -610,7 +730,9 @@
     });
   }
 
-  function playCoachAnimation() {}
+  function playCoachAnimation(animKey) {
+    updateExercisePose(animKey, true);
+  }
 
   function bindGlobalLipSync() {
     if (levelListenerBound) return;
@@ -728,6 +850,7 @@
     document.getElementById('coach-stop-btn').addEventListener('click', () => {
       if (coachApi) coachApi.stopRoutine(true);
       document.getElementById('coach-drawer').classList.remove('workout-active');
+      updateExercisePose('idle', false);
       setCameraView(tvMode ? 'full' : 'meet');
     });
 
@@ -821,10 +944,12 @@
       statusLabel.textContent = info.isRunning ? `Guiding: ${info.step.name}` : 'Paused';
 
       setCameraView('full');
+      updateExercisePose(info.step.anim, info.isRunning);
     } else {
       activePanel.classList.remove('visible');
       if (drawer) drawer.classList.remove('workout-active');
       statusLabel.textContent = info.isListening ? 'Listening...' : 'Ready when you are';
+      updateExercisePose('idle', false);
       if (!tvMode && currentViewPreset === 'full') setCameraView('meet');
     }
   }
