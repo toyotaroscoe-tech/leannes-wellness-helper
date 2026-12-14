@@ -1,37 +1,56 @@
 (function () {
-  const VOICE_PREF_KEY = 'wellness_coach_voice_uri';
+  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v4';
   let selectedVoice = null;
   let speaking = false;
+  let sentenceQueue = [];
+  let activeCallbacks = {};
+  let safetyTimer = null;
 
-  function rankVoice(v) {
+  function scoreVoice(v) {
     const name = (v.name || '').toLowerCase();
     const lang = (v.lang || '').toLowerCase();
     let score = 0;
-    if (lang.startsWith('en-us')) score += 40;
-    else if (lang.startsWith('en')) score += 25;
-    if (v.localService) score += 20;
-    if (name.includes('natural') || name.includes('neural') || name.includes('aria') || name.includes('jenny')) score += 35;
-    if (name.includes('samantha') || name.includes('google us english') || name.includes('zira') || name.includes('ava')) score += 25;
-    if (name.includes('female') || name.includes('woman')) score += 10;
+
+    if (lang === 'en-us') score += 50;
+    else if (lang.startsWith('en')) score += 30;
+    else score -= 100;
+
+    // Heavily prioritize modern neural / natural / high-definition voices
+    if (name.includes('natural')) score += 120;
+    if (name.includes('neural')) score += 110;
+    if (name.includes('aria') || name.includes('jenny') || name.includes('ava') || name.includes('emma')) score += 95;
+    if (name.includes('google us english')) score += 85;
+    if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 75;
+    if (name.includes('microsoft')) score += 20;
+
+    // Penalize older robotic SAPI5 / eSpeak voices
+    if (name.includes('david') || name.includes('mark') || name.includes('zira') || name.includes('espeak') || name.includes('desktop')) {
+      score -= 40;
+    }
+
     return score;
   }
 
-  function pickBestVoice() {
-    if (!('speechSynthesis' in window)) return null;
+  function getSortedVoices() {
+    if (!('speechSynthesis' in window)) return [];
     const voices = window.speechSynthesis.getVoices();
-    if (!voices.length) return null;
+    return [...voices].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+  }
+
+  function pickBestVoice() {
+    const sorted = getSortedVoices();
+    if (!sorted.length) return null;
 
     const savedUri = localStorage.getItem(VOICE_PREF_KEY);
     if (savedUri) {
-      const exact = voices.find((v) => v.voiceURI === savedUri);
+      const exact = sorted.find((v) => v.voiceURI === savedUri);
       if (exact) {
         selectedVoice = exact;
         return exact;
       }
     }
 
-    const sorted = [...voices].sort((a, b) => rankVoice(b) - rankVoice(a));
-    selectedVoice = sorted[0] || null;
+    selectedVoice = sorted[0];
     return selectedVoice;
   }
 
@@ -42,64 +61,98 @@
     };
   }
 
+  function clearSafety() {
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
+  }
+
   function stop() {
+    clearSafety();
+    sentenceQueue = [];
     speaking = false;
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
     }
+  }
+
+  function splitIntoNaturalChunks(text) {
+    // Split on sentence boundaries so speech flows naturally with pauses and never cuts off mid-paragraph
+    const parts = text
+      .replace(/([.!?])\s+/g, '$1|')
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.length ? parts : [text];
+  }
+
+  function speakNextChunk() {
+    if (!sentenceQueue.length) {
+      speaking = false;
+      clearSafety();
+      if (activeCallbacks.onEnd) activeCallbacks.onEnd();
+      return;
+    }
+
+    const chunk = sentenceQueue.shift();
+    const utterance = new SpeechSynthesisUtterance(chunk);
+    const voice = selectedVoice || pickBestVoice();
+    if (voice) utterance.voice = voice;
+
+    // Natural conversational pacing and warmth
+    utterance.rate = 0.94;
+    utterance.pitch = 1.05;
+    utterance.volume = 1.0;
+
+    let done = false;
+    const onChunkDone = () => {
+      if (done) return;
+      done = true;
+      clearSafety();
+      setTimeout(speakNextChunk, 110);
+    };
+
+    utterance.onend = onChunkDone;
+    utterance.onerror = onChunkDone;
+
+    safetyTimer = setTimeout(onChunkDone, Math.min(Math.max(chunk.length * 95, 2500), 14000));
+    window.speechSynthesis.speak(utterance);
   }
 
   function speak(text, callbacks = {}) {
     const cleanText = String(text || '')
       .replace(/[*#_`~]/g, '')
+      .replace(/•/g, ',')
+      .replace(/—/g, ', ')
       .replace(/\s+/g, ' ')
       .trim();
 
+    stop();
+    activeCallbacks = callbacks;
+
     if (!cleanText || !('speechSynthesis' in window)) {
       if (callbacks.onStart) callbacks.onStart();
-      const fallbackMs = Math.min(Math.max(cleanText.length * 45, 1800), 7000);
       setTimeout(() => {
         if (callbacks.onEnd) callbacks.onEnd();
-      }, fallbackMs);
+      }, 2200);
       return;
     }
 
-    stop();
-
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    const voice = selectedVoice || pickBestVoice();
-    if (voice) utterance.voice = voice;
-    utterance.rate = 0.96;
-    utterance.pitch = 1.02;
-    utterance.volume = 1.0;
-
-    let ended = false;
-    const finish = () => {
-      if (ended) return;
-      ended = true;
-      speaking = false;
-      if (callbacks.onEnd) callbacks.onEnd();
-    };
-
-    utterance.onstart = () => {
-      speaking = true;
-      if (callbacks.onStart) callbacks.onStart();
-    };
-    utterance.onend = finish;
-    utterance.onerror = finish;
-
-    // Safety timer in case mobile Safari/Chrome drops onend
-    const maxDuration = Math.min(Math.max(cleanText.length * 85, 3000), 22000);
-    setTimeout(finish, maxDuration);
-
-    window.speechSynthesis.speak(utterance);
+    speaking = true;
+    if (callbacks.onStart) callbacks.onStart();
+    sentenceQueue = splitIntoNaturalChunks(cleanText);
+    speakNextChunk();
   }
 
   window.CoachVoice = {
     speak,
     stop,
     isSpeaking: () => speaking,
-    getVoices: () => ('speechSynthesis' in window ? window.speechSynthesis.getVoices() : []),
+    getVoices: getSortedVoices,
+    getCurrentVoice: () => selectedVoice || pickBestVoice(),
     setVoiceByURI: (uri) => {
       localStorage.setItem(VOICE_PREF_KEY, uri);
       pickBestVoice();

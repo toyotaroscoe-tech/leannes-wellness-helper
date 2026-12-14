@@ -1,6 +1,6 @@
 (function () {
-  const HISTORY_KEY = 'wellness_coach_history_v3';
-  const LOGS_KEY = 'wellness_coach_logs_v3';
+  const HISTORY_KEY = 'wellness_coach_history_v4';
+  const LOGS_KEY = 'wellness_coach_logs_v4';
 
   const CLIPS = {
     idle: 'coach-idle.mp4',
@@ -17,10 +17,10 @@
       meta: '3 min • 4 gentle moves',
       desc: 'Slow overhead reach, easy side bends, and calm breathing to loosen stiff muscles.',
       steps: [
-        { clip: 'breathe', seconds: 35, cue: 'Take three slow belly breaths—inhale through your nose for four counts, exhale gently for six.' },
+        { clip: 'breathe', seconds: 35, cue: 'Take three slow belly breaths. Inhale through your nose for four counts, and exhale gently for six.' },
         { clip: 'arms', seconds: 45, cue: 'Reach both arms slowly overhead as you breathe in, then float them back down to your sides.' },
-        { clip: 'arms', seconds: 50, cue: 'Easy side bends: lift your right arm up and lean softly to the left, then switch sides at your own pace.' },
-        { clip: 'squat', seconds: 50, cue: 'Finish with gentle mini knee bends—keep your chest tall and only dip as far as feels comfortable.' }
+        { clip: 'arms', seconds: 50, cue: 'Easy side bends. Lift your right arm up and lean softly to the left, then switch sides at your own pace.' },
+        { clip: 'squat', seconds: 50, cue: 'Finish with gentle mini knee bends. Keep your chest tall and only dip as far as feels comfortable.' }
       ]
     },
     {
@@ -30,8 +30,8 @@
       desc: 'Shoulder rolls, arm reaches, and supported leg activation to wake up circulation.',
       steps: [
         { clip: 'arms', seconds: 60, cue: 'Roll your shoulders back in slow circles and sweep your arms wide to open your chest.' },
-        { clip: 'squat', seconds: 75, cue: 'Gentle chair-hover mini squats: press through your heels and stand tall with each breath.' },
-        { clip: 'arms', seconds: 75, cue: 'Alternating overhead reaches—like picking apples gently from a high branch, one arm at a time.' },
+        { clip: 'squat', seconds: 75, cue: 'Gentle chair-hover mini squats. Press through your heels and stand tall with each breath.' },
+        { clip: 'arms', seconds: 75, cue: 'Alternating overhead reaches, like picking apples gently from a high branch, one arm at a time.' },
         { clip: 'breathe', seconds: 90, cue: 'Settle your feet hip-width apart and take four deep energizing breaths to finish strong.' }
       ]
     },
@@ -41,9 +41,9 @@
       meta: '3 min • 3 soothing steps',
       desc: 'Paced breathing and neck/shoulder release to lower tension right away.',
       steps: [
-        { clip: 'breathe', seconds: 60, cue: 'Drop your shoulders away from your ears. Inhale for 4 seconds, pause 2, exhale slowly for 6.' },
-        { clip: 'arms', seconds: 60, cue: 'Cross-body shoulder hug: wrap your arms around yourself, breathe into your upper back, and switch.' },
-        { clip: 'breathe', seconds: 60, cue: 'Close with five quiet, unhurried breaths—letting your jaw and hands soften completely.' }
+        { clip: 'breathe', seconds: 60, cue: 'Drop your shoulders away from your ears. Inhale for four seconds, pause two, and exhale slowly for six.' },
+        { clip: 'arms', seconds: 60, cue: 'Cross-body shoulder hug. Wrap your arms around yourself, breathe into your upper back, and switch.' },
+        { clip: 'breathe', seconds: 60, cue: 'Close with five quiet, unhurried breaths, letting your jaw and hands soften completely.' }
       ]
     },
     {
@@ -52,7 +52,7 @@
       meta: '4 min • 3 steady moves',
       desc: 'Supported mini squats and slow hip shifts to ease stiffness from sitting.',
       steps: [
-        { clip: 'squat', seconds: 80, cue: 'Shallow, comfortable squats—keep your weight balanced in your heels and move smoothly.' },
+        { clip: 'squat', seconds: 80, cue: 'Shallow, comfortable squats. Keep your weight balanced in your heels and move smoothly.' },
         { clip: 'arms', seconds: 80, cue: 'Place hands on hips or a counter for balance and gently sway side to side to loosen your lower back.' },
         { clip: 'breathe', seconds: 80, cue: 'Stand tall, shake out your legs lightly, and take three deep recovery breaths.' }
       ]
@@ -62,13 +62,16 @@
   const state = {
     currentClipKey: '',
     videoCache: {},
+    videoElements: {},
     history: loadJSON(HISTORY_KEY, []),
     logs: loadJSON(LOGS_KEY, []),
     lastTopic: 'morning',
     lastReply: '',
     activeRoutine: null,
     stepIndex: 0,
-    routineTimer: null,
+    remainingSeconds: 0,
+    countdownInterval: null,
+    watchdogInterval: null,
     lastVariantIndex: {},
     cameraMode: 'closeup'
   };
@@ -106,15 +109,14 @@
 
   function findStageContainer() {
     const modal = findModalRoot();
-    // Look for the stage wrapper that contains the coach image or video and Jacket / Close-Up / Full Body buttons
     const img = modal.querySelector('img[src*="coach-avatar"], img[alt*="Coach" i]');
     if (img && img.parentElement) return img.parentElement;
 
     const allDivs = Array.from(modal.querySelectorAll('div'));
     for (const div of allDivs) {
       if (
-        div.querySelector('video') ||
-        (div.offsetHeight >= 180 && div.offsetHeight <= 420 && /Jacket|Close-Up|Full Body/i.test(div.textContent || ''))
+        div.querySelector('.coach-video-stack') ||
+        (div.offsetHeight >= 180 && div.offsetHeight <= 440 && /Jacket|Close-Up|Full Body/i.test(div.textContent || ''))
       ) {
         return div;
       }
@@ -122,7 +124,8 @@
     return null;
   }
 
-  function ensureCoachVideo() {
+  // Dual-buffer video stack: keeps clips pre-decoded and crossfades without reloading or freezing on loop boundaries
+  function ensureVideoStack() {
     const stage = findStageContainer();
     if (!stage) return null;
 
@@ -130,46 +133,179 @@
       stage.style.position = 'relative';
     }
 
-    let video = stage.querySelector('video.offline-coach-video') || stage.querySelector('video');
-    if (!video) {
-      video = document.createElement('video');
-      video.className = 'offline-coach-video';
-      video.style.cssText = [
+    let stack = stage.querySelector('.coach-video-stack');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.className = 'coach-video-stack';
+      stack.style.cssText = [
         'position:absolute',
         'inset:0',
         'width:100%',
         'height:100%',
-        'object-fit:cover',
-        'object-position:center top',
         'border-radius:inherit',
+        'overflow:hidden',
         'z-index:2',
-        'pointer-events:none',
-        'background:transparent'
+        'pointer-events:none'
       ].join(';');
-      stage.appendChild(video);
+      stage.appendChild(stack);
+
+      // Hide any leftover single <video> tag created by older versions
+      stage.querySelectorAll(':scope > video').forEach((oldV) => {
+        oldV.pause();
+        oldV.style.display = 'none';
+      });
     }
 
-    // Keep camera controls above the video
+    // Ensure HUD badge (countdown timer) and camera buttons sit cleanly on top
     stage.querySelectorAll('button').forEach((btn) => {
       btn.style.position = 'relative';
-      btn.style.zIndex = '5';
+      btn.style.zIndex = '6';
     });
 
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.setAttribute('muted', '');
-    video.setAttribute('playsinline', '');
-    video.setAttribute('autoplay', '');
-    return video;
+    ensureTimerBadge(stage);
+    return stack;
   }
 
-  function applyCameraMode(mode) {
-    state.cameraMode = mode;
-    const video = ensureCoachVideo();
-    const stage = findStageContainer();
-    const img = stage ? stage.querySelector('img') : null;
+  function ensureTimerBadge(stage) {
+    let badge = stage.querySelector('.coach-countdown-badge');
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.className = 'coach-countdown-badge';
+      badge.style.cssText = [
+        'position:absolute',
+        'top:12px',
+        'right:12px',
+        'z-index:7',
+        'background:rgba(17,24,39,0.78)',
+        'color:#fff',
+        'font-size:12px',
+        'font-weight:700',
+        'padding:5px 10px',
+        'border-radius:999px',
+        'display:none',
+        'align-items:center',
+        'gap:6px',
+        'backdrop-filter:blur(4px)'
+      ].join(';');
+      stage.appendChild(badge);
+    }
+    return badge;
+  }
 
+  function updateTimerBadge(visible, text = '') {
+    const stage = findStageContainer();
+    if (!stage) return;
+    const badge = ensureTimerBadge(stage);
+    if (!visible) {
+      badge.style.display = 'none';
+      return;
+    }
+    badge.style.display = 'inline-flex';
+    badge.textContent = text;
+  }
+
+  function getOrCreateClipVideo(key) {
+    const stack = ensureVideoStack();
+    if (!stack) return null;
+
+    if (state.videoElements[key] && stack.contains(state.videoElements[key])) {
+      return state.videoElements[key];
+    }
+
+    const v = document.createElement('video');
+    v.dataset.clipKey = key;
+    v.muted = true;
+    v.loop = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.setAttribute('muted', '');
+    v.setAttribute('playsinline', '');
+    v.setAttribute('autoplay', '');
+    v.style.cssText = [
+      'position:absolute',
+      'inset:0',
+      'width:100%',
+      'height:100%',
+      'object-fit:cover',
+      'object-position:center top',
+      'opacity:0',
+      'transition:opacity 0.25s ease, transform 0.35s ease',
+      'will-change:opacity, transform'
+    ].join(';');
+
+    // Manual seamless loop guard: prevents Chrome from freezing on the final frame of short MP4s
+    v.addEventListener('ended', () => {
+      v.currentTime = 0.02;
+      v.play().catch(() => {});
+    });
+    v.addEventListener('timeupdate', () => {
+      if (v.duration && v.currentTime >= v.duration - 0.08) {
+        v.currentTime = 0.02;
+        if (v.paused) v.play().catch(() => {});
+      }
+    });
+
+    v.src = state.videoCache[key] || CLIPS[key];
+    stack.appendChild(v);
+    state.videoElements[key] = v;
+    applyCameraModeToVideo(v, state.cameraMode);
+    return v;
+  }
+
+  async function warmVideoBlobs() {
+    // Load idle and talk first so initial motion starts immediately
+    const priorityOrder = ['idle', 'talk', 'arms', 'breathe', 'squat'];
+    for (const key of priorityOrder) {
+      const file = CLIPS[key];
+      try {
+        const res = await fetch(file);
+        if (res.ok) {
+          const blob = await res.blob();
+          state.videoCache[key] = URL.createObjectURL(blob);
+          const existing = state.videoElements[key];
+          if (existing && existing.src !== state.videoCache[key]) {
+            existing.src = state.videoCache[key];
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  function setCoachClip(clipKey) {
+    const stack = ensureVideoStack();
+    if (!stack) return;
+
+    const key = CLIPS[clipKey] ? clipKey : 'idle';
+    const target = getOrCreateClipVideo(key);
+    if (!target) return;
+
+    state.currentClipKey = key;
+
+    // Start playing target immediately without waiting for network reload
+    const playPromise = target.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {});
+    }
+
+    Object.entries(state.videoElements).forEach(([k, vid]) => {
+      if (k === key) {
+        vid.style.opacity = '1';
+        vid.style.zIndex = '2';
+      } else {
+        vid.style.opacity = '0';
+        vid.style.zIndex = '1';
+        // Pause non-active clips after crossfade so GPU only decodes 1 video stream at a time
+        setTimeout(() => {
+          if (state.currentClipKey !== k && !vid.paused) {
+            vid.pause();
+          }
+        }, 280);
+      }
+    });
+  }
+
+  function applyCameraModeToVideo(v, mode) {
+    if (!v) return;
     let transform = 'scale(1.02)';
     let origin = 'center 18%';
     if (mode === 'closeup') {
@@ -179,56 +315,27 @@
       transform = 'scale(1.0)';
       origin = 'center center';
     }
-
-    if (video) {
-      video.style.transition = 'transform 0.35s ease';
-      video.style.transformOrigin = origin;
-      video.style.transform = transform;
-    }
-    if (img) {
-      img.style.transition = 'transform 0.35s ease';
-      img.style.transformOrigin = origin;
-      img.style.transform = transform;
-    }
+    v.style.transformOrigin = origin;
+    v.style.transform = transform;
   }
 
-  async function warmVideoBlobs() {
-    for (const [key, file] of Object.entries(CLIPS)) {
-      try {
-        const res = await fetch(file);
-        if (res.ok) {
-          const blob = await res.blob();
-          state.videoCache[key] = URL.createObjectURL(blob);
-        }
-      } catch (_) {}
-    }
+  function applyCameraMode(mode) {
+    state.cameraMode = mode;
+    Object.values(state.videoElements).forEach((v) => applyCameraModeToVideo(v, mode));
+    const stage = findStageContainer();
+    const img = stage ? stage.querySelector('img') : null;
+    if (img) applyCameraModeToVideo(img, mode);
   }
 
-  function setCoachClip(clipKey) {
-    const video = ensureCoachVideo();
-    if (!video) return;
-
-    const key = CLIPS[clipKey] ? clipKey : 'idle';
-    const src = state.videoCache[key] || CLIPS[key];
-
-    if (state.currentClipKey === key && video.src) {
-      if (video.paused) video.play().catch(() => {});
-      return;
-    }
-
-    state.currentClipKey = key;
-    video.src = src;
-    video.load();
-    const p = video.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {
-        // Hide video overlay only if playback fails so static portrait remains visible
-        video.style.opacity = '0';
-      });
-    }
-    video.onplaying = () => {
-      video.style.opacity = '1';
-    };
+  // Watchdog keeps active video smoothly playing if browser throttles background frames
+  function startPlaybackWatchdog() {
+    if (state.watchdogInterval) return;
+    state.watchdogInterval = setInterval(() => {
+      const active = state.videoElements[state.currentClipKey];
+      if (active && active.paused && document.visibilityState === 'visible') {
+        active.play().catch(() => {});
+      }
+    }, 900);
   }
 
   function speakAndAnimate(text, returnClip = 'idle') {
@@ -245,12 +352,100 @@
     } else if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.rate = 0.96;
+      u.rate = 0.94;
+      u.pitch = 1.05;
       u.onend = () => {
         if (!state.activeRoutine) setCoachClip(returnClip);
       };
       window.speechSynthesis.speak(u);
     }
+  }
+
+  function formatSeconds(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function startRoutine(routineId = 'morning', announce = true) {
+    stopRoutine(false);
+    const routine = ROUTINES.find((r) => r.id === routineId) || ROUTINES[0];
+    state.lastTopic = routine.id;
+    state.activeRoutine = routine;
+    state.stepIndex = 0;
+    runCurrentRoutineStep(announce);
+  }
+
+  function runCurrentRoutineStep(speakStep = true) {
+    const routine = state.activeRoutine;
+    if (!routine) return;
+
+    if (state.countdownInterval) {
+      clearInterval(state.countdownInterval);
+      state.countdownInterval = null;
+    }
+
+    const step = routine.steps[state.stepIndex];
+    if (!step) {
+      const doneMsg = `Wonderful job finishing ${routine.title}! Take a sip of water and enjoy how good you feel.`;
+      stopRoutine(false);
+      renderExchange(routine.title, doneMsg);
+      speakAndAnimate(doneMsg, 'idle');
+      return;
+    }
+
+    state.remainingSeconds = step.seconds;
+    setCoachClip(step.clip);
+
+    const stepText = `Step ${state.stepIndex + 1} of ${routine.steps.length}: ${step.cue}`;
+    state.lastReply = stepText;
+
+    updateTimerBadge(true, `Step ${state.stepIndex + 1}/${routine.steps.length} • ${formatSeconds(state.remainingSeconds)}`);
+
+    if (speakStep) {
+      renderExchange(routine.title, stepText);
+      if (window.CoachVoice) window.CoachVoice.speak(stepText);
+    }
+
+    // Smooth 1-second countdown ticker that never blocks video playback
+    state.countdownInterval = setInterval(() => {
+      if (!state.activeRoutine) {
+        clearInterval(state.countdownInterval);
+        state.countdownInterval = null;
+        return;
+      }
+      state.remainingSeconds -= 1;
+      if (state.remainingSeconds > 0) {
+        updateTimerBadge(true, `Step ${state.stepIndex + 1}/${routine.steps.length} • ${formatSeconds(state.remainingSeconds)}`);
+      } else {
+        clearInterval(state.countdownInterval);
+        state.countdownInterval = null;
+        state.stepIndex += 1;
+        runCurrentRoutineStep(true);
+      }
+    }, 1000);
+  }
+
+  function advanceRoutineStep() {
+    if (!state.activeRoutine) return;
+    if (state.countdownInterval) {
+      clearInterval(state.countdownInterval);
+      state.countdownInterval = null;
+    }
+    state.stepIndex += 1;
+    runCurrentRoutineStep(true);
+  }
+
+  function stopRoutine(resetClip = true) {
+    if (state.countdownInterval) {
+      clearInterval(state.countdownInterval);
+      state.countdownInterval = null;
+    }
+    state.activeRoutine = null;
+    state.stepIndex = 0;
+    state.remainingSeconds = 0;
+    updateTimerBadge(false);
+    if (resetClip) setCoachClip('idle');
   }
 
   function renderRoutinesIfMissing() {
@@ -291,7 +486,6 @@
       list.appendChild(card);
     });
 
-    // Insert right after the GUIDED MOVEMENT ROUTINES label (above Voice & AI Key Setup if present)
     heading.insertAdjacentElement('afterend', list);
   }
 
@@ -334,10 +528,12 @@
 
   function renderExchange(userText, coachText) {
     const box = getOrCreateReplyBox();
+    const activeVoice = window.CoachVoice && window.CoachVoice.getCurrentVoice ? window.CoachVoice.getCurrentVoice() : null;
+    const voiceLabel = activeVoice ? activeVoice.name : 'Offline Voice';
     box.innerHTML = `
       <div style="font-size:12.5px;color:#b45309;font-weight:600;margin-bottom:4px;">You asked: ${escapeHTML(userText)}</div>
       <div style="font-size:14.5px;color:#1f2937;line-height:1.45;">${escapeHTML(coachText)}</div>
-      <div style="font-size:11.5px;color:#9ca3af;margin-top:6px;">Answered via Offline Coach • Voice + Video Active</div>
+      <div style="font-size:11.5px;color:#9ca3af;margin-top:6px;">Offline Coach • Voice: ${escapeHTML(voiceLabel)}</div>
     `;
   }
 
@@ -359,7 +555,7 @@
 
     if (/\b(hello|hi|hey|good morning|good afternoon|good evening)\b/.test(q) && q.split(/\s+/).length <= 4) {
       return pickNonRepeating('greet', [
-        "Hi Leanne! I'm right here with you—voice and movement clips are ready. Would you like a quick morning stretch, calm breathing, or to log how you feel?",
+        "Hi Leanne! I'm right here with you. Would you like a quick morning stretch, calm breathing, or to log how you feel?",
         "Hello! Good to see you today. Ask me for an energy boost, gentle stretches, calm breathing, or tap Start on any routine below."
       ]);
     }
@@ -376,10 +572,10 @@
     }
 
     if (/\b(stop|pause|cancel|end routine|break)\b/.test(q)) {
-      stopRoutine();
+      stopRoutine(true);
       return pickNonRepeating('stop', [
         "Paused right here. Take a sip of water and rest as long as you need.",
-        "No rush at all—we stopped the routine so you can catch your breath."
+        "No rush at all. We stopped the routine so you can catch your breath."
       ]);
     }
 
@@ -391,7 +587,7 @@
       }
       if (/\b(stiff|tight|sore|back|neck|shoulder|hips|legs)\b/.test(q)) {
         state.lastTopic = 'legs';
-        return "Saved to your private log. Slow breathing and shallow hip or arm reaches ease stiffness safely—say 'start legs' or 'start morning' whenever you're ready.";
+        return "Saved to your private log. Slow breathing and shallow hip or arm reaches ease stiffness safely. Say 'start legs' or 'start morning' whenever you're ready.";
       }
       return `Saved to your private on-device log: "${clean}". Would you like a gentle stretch or calm breathing next?`;
     }
@@ -400,7 +596,7 @@
       state.lastTopic = 'calm';
       setCoachClip('breathe');
       return pickNonRepeating('calm', [
-        "Let's slow down together: breathe in for 4 counts, pause for 2, and exhale slowly for 6. Say 'start calm' for the full 3-minute guided reset.",
+        "Let's slow down together. Breathe in for four counts, pause for two, and exhale slowly for six. Say 'start calm' for the full three-minute reset.",
         "Drop your shoulders and soften your jaw. Take two slow belly breaths with me right now."
       ]);
     }
@@ -409,7 +605,7 @@
       state.lastTopic = 'energy';
       setCoachClip('arms');
       return pickNonRepeating('energy', [
-        "For a steady lift: drink a cool glass of water, roll your shoulders back 5 times, or say 'start energy' for our 5-Minute Energy Lift.",
+        "For a steady lift, drink a cool glass of water, roll your shoulders back five times, or say 'start energy' for our 5-Minute Energy Lift.",
         "Light circulation beats pushing hard when you're tired. Stand tall, reach overhead for two deep breaths, or tap Start below."
       ]);
     }
@@ -418,7 +614,7 @@
       state.lastTopic = 'morning';
       setCoachClip('arms');
       return pickNonRepeating('stretch', [
-        "Try an easy overhead reach: inhale as both arms float up, then exhale as you lean softly side to side. Say 'start morning' to follow along.",
+        "Try an easy overhead reach. Inhale as both arms float up, then exhale as you lean softly side to side. Say 'start morning' to follow along.",
         "Slow arm sweeps open tight shoulders without strain. Tap Start on Gentle Morning Wake-Up whenever you're ready."
       ]);
     }
@@ -428,7 +624,7 @@
       setCoachClip('squat');
       return pickNonRepeating('legs', [
         "Shallow chair-hover mini squats and slow hip shifts wake up your legs safely. Say 'start legs' to follow along with me.",
-        "Keep your knees comfortable and only dip a few inches—say 'start legs' for the 4-minute Lower Body routine."
+        "Keep your knees comfortable and only dip a few inches. Say 'start legs' for the four-minute Lower Body routine."
       ]);
     }
 
@@ -449,60 +645,6 @@
       `I hear you! We can log how you feel, do 60 seconds of calm breathing, or start "${lastRoutine.title}". What sounds best?`,
       `I'm right here with you offline. Ask me for an energy lift, shoulder or leg stretches, calm breathing, or tap Start on a routine below.`
     ]);
-  }
-
-  function startRoutine(routineId = 'morning', announce = true) {
-    stopRoutine();
-    const routine = ROUTINES.find((r) => r.id === routineId) || ROUTINES[0];
-    state.lastTopic = routine.id;
-    state.activeRoutine = routine;
-    state.stepIndex = 0;
-    runCurrentRoutineStep(announce);
-  }
-
-  function runCurrentRoutineStep(speakStep = true) {
-    const routine = state.activeRoutine;
-    if (!routine) return;
-
-    const step = routine.steps[state.stepIndex];
-    if (!step) {
-      const doneMsg = `Wonderful job finishing ${routine.title}! Take a sip of water and enjoy how good you feel.`;
-      stopRoutine();
-      renderExchange(routine.title, doneMsg);
-      speakAndAnimate(doneMsg, 'idle');
-      return;
-    }
-
-    setCoachClip(step.clip);
-    const stepText = `Step ${state.stepIndex + 1} of ${routine.steps.length}: ${step.cue}`;
-    state.lastReply = stepText;
-
-    if (speakStep) {
-      renderExchange(routine.title, stepText);
-      if (window.CoachVoice) window.CoachVoice.speak(stepText);
-    }
-
-    state.routineTimer = setTimeout(() => {
-      state.stepIndex += 1;
-      runCurrentRoutineStep(true);
-    }, step.seconds * 1000);
-  }
-
-  function advanceRoutineStep() {
-    if (!state.activeRoutine) return;
-    if (state.routineTimer) clearTimeout(state.routineTimer);
-    state.stepIndex += 1;
-    runCurrentRoutineStep(true);
-  }
-
-  function stopRoutine() {
-    if (state.routineTimer) {
-      clearTimeout(state.routineTimer);
-      state.routineTimer = null;
-    }
-    state.activeRoutine = null;
-    state.stepIndex = 0;
-    setCoachClip('idle');
   }
 
   function handleUserMessage(rawText) {
@@ -532,6 +674,8 @@
     const voices = window.CoachVoice.getVoices();
     if (!voices.length) return;
 
+    const current = window.CoachVoice.getCurrentVoice();
+
     selects.forEach((sel) => {
       if (sel.dataset.voicesPopulated === '1') return;
       sel.dataset.voicesPopulated = '1';
@@ -539,26 +683,27 @@
       voices.forEach((v) => {
         const opt = document.createElement('option');
         opt.value = v.voiceURI;
-        opt.textContent = `${v.name} (${v.lang})`;
+        const isNatural = /natural|neural|aria|jenny|ava|google/i.test(v.name);
+        opt.textContent = `${isNatural ? '★ ' : ''}${v.name} (${v.lang})`;
+        if (current && current.voiceURI === v.voiceURI) opt.selected = true;
         sel.appendChild(opt);
       });
       sel.addEventListener('change', () => {
         window.CoachVoice.setVoiceByURI(sel.value);
-        window.CoachVoice.speak('Voice updated! Ready whenever you are.');
+        window.CoachVoice.speak('Hi Leanne! This is how my voice sounds now.');
       });
     });
   }
 
   function bindAll() {
     renderRoutinesIfMissing();
-    ensureCoachVideo();
+    ensureVideoStack();
     populateVoiceDropdown();
 
     const modal = findModalRoot();
     const input = modal.querySelector('input[type="text"], input:not([type])');
     const buttons = Array.from(modal.querySelectorAll('button'));
 
-    // Bind Send button by text or type
     const sendBtn = buttons.find((b) => /^send$/i.test((b.textContent || '').trim())) ||
       modal.querySelector('button[type="submit"]');
 
@@ -582,7 +727,6 @@
       });
     }
 
-    // Bind Jacket / Close-Up / Full Body camera buttons
     buttons.forEach((btn) => {
       if (btn.dataset.camBound) return;
       const label = (btn.textContent || '').trim().toLowerCase();
@@ -598,7 +742,6 @@
       }
     });
 
-    // Bind routine Start buttons
     modal.querySelectorAll('[data-routine]').forEach((btn) => {
       if (btn.dataset.routineBound) return;
       btn.dataset.routineBound = '1';
@@ -620,10 +763,11 @@
 
   async function init() {
     bindAll();
-    await warmVideoBlobs();
+    // Start idle movement immediately before background blob preloading finishes
     setCoachClip('idle');
+    startPlaybackWatchdog();
+    warmVideoBlobs();
 
-    // Watch for modal opening dynamically when user clicks "Open ->" or floating coach button
     const observer = new MutationObserver(() => {
       bindAll();
       if (!state.currentClipKey) setCoachClip('idle');
@@ -631,13 +775,17 @@
     observer.observe(document.body, { childList: true, subtree: true });
 
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.addEventListener('voiceschanged', populateVoiceDropdown);
+      window.speechSynthesis.addEventListener('voiceschanged', () => {
+        document.querySelectorAll('select[data-voices-populated]').forEach((s) => {
+          delete s.dataset.voicesPopulated;
+        });
+        populateVoiceDropdown();
+      });
     }
 
-    // Unlock audio/video on first tap
     const unlock = () => {
-      const v = ensureCoachVideo();
-      if (v && v.paused) v.play().catch(() => {});
+      const active = state.videoElements[state.currentClipKey || 'idle'];
+      if (active && active.paused) active.play().catch(() => {});
       document.removeEventListener('pointerdown', unlock);
     };
     document.addEventListener('pointerdown', unlock);
