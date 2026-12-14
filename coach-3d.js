@@ -226,84 +226,6 @@
     b.bone.rotateX(x);
   }
 
-  function sneakerMaterial(color, extra) {
-    return new THREE.MeshStandardMaterial(Object.assign({
-      color, roughness: 0.55, metalness: 0.02, envMapIntensity: 0.6, toneMapped: false
-    }, extra || {}));
-  }
-
-  function paintShoeMesh(mesh) {
-    if (mesh.skeleton) mesh.skeleton.update();
-    const count = mesh.geometry.attributes.position.count;
-    const points = [];
-    const box = new THREE.Box3();
-    for (let i = 0; i < count; i++) {
-      const v = new THREE.Vector3();
-      mesh.getVertexPosition(i, v);
-      v.applyMatrix4(mesh.matrixWorld);
-      points.push(v);
-      box.expandByPoint(v);
-    }
-    const height = box.max.y - box.min.y;
-    if (!count || height <= 0 || height > 0.28 || box.max.y > 0.28) return false;
-
-    const length = Math.max(0.001, box.max.z - box.min.z);
-    const lime = new THREE.Color(BRAND.lime);
-    const white = new THREE.Color(BRAND.white);
-    const orange = new THREE.Color(BRAND.orange);
-    const colors = new Float32Array(count * 3);
-
-    points.forEach((p, i) => {
-      const h = (p.y - box.min.y) / height;
-      const z = (p.z - box.min.z) / length;
-      let c = lime;
-      if (h < 0.22) c = white;
-      else if (z > 0.84 || z < 0.16 || (h > 0.38 && h < 0.52)) c = orange;
-      else if (h > 0.62 && z > 0.45 && z < 0.72) c = white;
-      c.toArray(colors, i * 3);
-    });
-
-    mesh.geometry = mesh.geometry.clone();
-    mesh.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    mesh.material = sneakerMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide });
-    return true;
-  }
-
-  function buildSneaker() {
-    const shoe = new THREE.Group();
-    const lime = sneakerMaterial(BRAND.lime);
-    const white = sneakerMaterial(BRAND.white);
-    const orange = sneakerMaterial(BRAND.orange);
-    const add = (geo, mat, x, y, z) => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(x, y, z);
-      shoe.add(mesh);
-      return mesh;
-    };
-    const dome = (w, h, l) => {
-      const g = new THREE.SphereGeometry(0.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-      g.scale(w, h * 2, l);
-      return g;
-    };
-    const slab = (w, h, l) => {
-      const g = new THREE.CylinderGeometry(0.5, 0.48, h, 20);
-      g.scale(w, 1, l);
-      return g;
-    };
-
-    add(slab(0.115, 0.025, 0.255), white, 0, 0.0125, 0);
-    add(slab(0.117, 0.006, 0.257), orange, 0, 0.028, 0);
-    add(dome(0.108, 0.075, 0.242), lime, 0, 0.030, 0);
-    add(dome(0.098, 0.042, 0.080), orange, 0, 0.031, 0.082);
-    add(dome(0.095, 0.068, 0.075), orange, 0, 0.031, -0.084);
-    for (let i = 0; i < 3; i++) {
-      add(new THREE.BoxGeometry(0.046, 0.006, 0.010), white, 0, 0.108 - i * 0.005, 0.004 + i * 0.024);
-    }
-    const collar = add(new THREE.TorusGeometry(0.035, 0.010, 8, 20), white, 0, 0.102, -0.044);
-    collar.rotation.x = Math.PI / 2;
-    return shoe;
-  }
-
   function findBone(root, patterns) {
     let found = null;
     root.traverse((obj) => {
@@ -325,43 +247,6 @@
         toe: findBone(root, ['righttoebase', 'righttoe', 'toer', 'toebaser', 'ballr', 'jbiprtoebase'])
       }
     ].filter((f) => f.foot);
-  }
-
-  function styleSneakers(root) {
-    scene.updateMatrixWorld(true);
-    const shoeRegex = /shoe|sneaker|footwear|trainer|boot/i;
-    let painted = 0;
-    root.traverse((obj) => {
-      if (!obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
-      const names = `${obj.name} ${obj.parent ? obj.parent.name : ''} ${obj.material.name}`;
-      if (shoeRegex.test(names) && paintShoeMesh(obj)) painted++;
-    });
-    if (painted) return;
-
-    for (const { foot, toe } of feet) {
-      const ankle = foot.getWorldPosition(new THREE.Vector3());
-      const forward = new THREE.Vector3(0, 0, 1);
-      if (toe) {
-        const dir = toe.getWorldPosition(new THREE.Vector3()).sub(ankle);
-        dir.y = 0;
-        if (dir.lengthSq() > 0.0001) forward.copy(dir.normalize());
-      }
-      const shoe = buildSneaker();
-      shoe.position.set(ankle.x, 0, ankle.z).addScaledVector(forward, 0.055);
-      shoe.rotation.y = Math.atan2(forward.x, forward.z);
-
-      const footWorldScale = foot.getWorldScale(new THREE.Vector3());
-      const avgScale = (Math.abs(footWorldScale.x) + Math.abs(footWorldScale.y) + Math.abs(footWorldScale.z)) / 3;
-      if (avgScale > 0.0001) {
-        shoe.scale.setScalar(1 / avgScale);
-      }
-
-      foot.updateMatrixWorld(true);
-      const invFootWorld = foot.matrixWorld.clone().invert();
-      shoe.updateMatrix();
-      shoe.applyMatrix4(invFootWorld);
-      foot.add(shoe);
-    }
   }
 
   function lowestFootY() {
@@ -602,7 +487,6 @@
     modelCenter.set(0, finalBox.min.y + modelHeight * 0.5, 0);
 
     feet = findFeet(modelRoot);
-    styleSneakers(modelRoot);
     scanMorphTargetsAndBones(modelRoot);
     scene.updateMatrixWorld(true);
     restRootY = modelRoot.position.y;
