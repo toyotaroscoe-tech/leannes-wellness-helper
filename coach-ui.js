@@ -13,11 +13,6 @@
   let currentViewPreset = 'meet';
 
   const VIEW_ORDER = ['meet', 'closeup', 'full'];
-  const VIEW_LABELS = {
-    meet: 'Jacket View',
-    closeup: 'Close-Up',
-    full: 'Full Body'
-  };
 
   const ANIM_MAP = {
     shoulder: 'stretch',
@@ -172,16 +167,16 @@
         inset: 0;
         width: 100%;
         height: 100%;
-        z-index: 2;
+        z-index: 3;
       }
-      #coach-avatar-img, #coach-talk-video {
+      #coach-avatar-img {
         width: 100%;
         height: 100%;
         object-fit: contain;
         object-position: center bottom;
         display: block;
+        z-index: 1;
       }
-      #coach-talk-video { display: none; }
       #coach-mouth-badge {
         position: absolute;
         bottom: 10px;
@@ -406,7 +401,6 @@
         <div id="coach-stage-wrap">
           <div id="coach-3d-host"></div>
           <img id="coach-avatar-img" src="./coach-avatar.png" alt="Wellness Coach" />
-          <video id="coach-talk-video" src="./coach-talk.mp4" loop muted playsinline></video>
           <div id="coach-mouth-badge">
             <span id="coach-mouth-dot"></span>
             <span id="coach-status-label">Ready when you are</span>
@@ -542,8 +536,6 @@
       const num = Math.max(0, Math.min(1, Number(lvl) || 0));
       const dot = document.getElementById('coach-mouth-dot');
       const stage = document.getElementById('coach-stage-wrap');
-      const vid = document.getElementById('coach-talk-video');
-      const img = document.getElementById('coach-avatar-img');
 
       if (dot) {
         dot.style.transform = `scale(${1 + num * 1.45})`;
@@ -560,18 +552,6 @@
         }
         if (typeof window.Coach3D.setAudioLevel === 'function') {
           window.Coach3D.setAudioLevel(num);
-        }
-      }
-
-      if (!coach3dMounted && vid && vid.readyState >= 2) {
-        if (num > 0.06) {
-          if (img) img.style.display = 'none';
-          vid.style.display = 'block';
-          if (vid.paused) vid.play().catch(() => {});
-        } else {
-          vid.pause();
-          vid.style.display = 'none';
-          if (img) img.style.display = 'block';
         }
       }
     };
