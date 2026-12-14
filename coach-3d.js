@@ -27,13 +27,11 @@
   let mountPromise = null;
   let elapsed = 0;
 
-  // Camera
   let activePreset = 'meet';
   let camLook = null;
   let camGoalPos = null;
   let camGoalLook = null;
 
-  // Lip-sync
   let currentLevel = 0;
   let lastLevelAt = 0;
   let envelope = 0;
@@ -44,23 +42,21 @@
   const shape = { aa: 1, o: 0, e: 0 };
   const morphTargets = [];
 
-  // Bones
   let head = null;
   let jaw = null;
   let feet = [];
   let restFootY = 0;
   let restRootY = 0;
 
-  // Animation
   const actions = {};
   let activeAction = null;
   let wantedAnim = 'idle';
   let wantedSpeed = 1;
 
   const CAM_PRESETS = {
-    closeup: { pos: [0, 1.54, 0.72], look: [0, 1.52, 0] }, // face & shoulders close-up
-    meet:    { pos: [0, 1.42, 1.42], look: [0, 1.39, 0] }, // waist-up colored jacket view
-    full:    { pos: [0, 0.98, 3.95], look: [0, 0.96, 0] }  // head to sneakers, room for HUD
+    closeup: { pos: [0, 1.54, 0.72], look: [0, 1.52, 0] },
+    meet:    { pos: [0, 1.42, 1.42], look: [0, 1.39, 0] },
+    full:    { pos: [0, 0.98, 3.95], look: [0, 0.96, 0] }
   };
 
   const ANIM_FILES = {
@@ -97,8 +93,6 @@
     }
   }
 
-  /* ---------------- Camera ---------------- */
-
   function applyCameraPreset(presetName, immediate) {
     activePreset = CAM_PRESETS[presetName] ? presetName : 'meet';
     if (!camera || !containerEl) return;
@@ -120,8 +114,6 @@
     camLook.lerp(camGoalLook, k);
     camera.lookAt(camLook);
   }
-
-  /* ---------------- Rig scan ---------------- */
 
   function morphRole(rawName) {
     const n = String(rawName).toLowerCase().replace(/^.*\./, '').replace(/[^a-z0-9]/g, '');
@@ -165,8 +157,6 @@
     else if (jaw) setStatus('3D Jaw Lip-Sync Active');
     else setStatus('3D Coach Ready');
   }
-
-  /* ---------------- Lip-sync ---------------- */
 
   function updateEnvelope(dt) {
     const raw = performance.now() - lastLevelAt > 300 ? 0 : currentLevel;
@@ -221,8 +211,6 @@
     b.bone.rotateX(x);
   }
 
-  /* ---------------- Sneakers ---------------- */
-
   function sneakerMaterial(color, extra) {
     return new THREE.MeshStandardMaterial(Object.assign({
       color, roughness: 0.55, metalness: 0.02, envMapIntensity: 0.6, toneMapped: false
@@ -242,7 +230,7 @@
       box.expandByPoint(v);
     }
     const height = box.max.y - box.min.y;
-    if (!count || height <= 0 || height > 0.45 || box.max.y > 0.55) return false;
+    if (!count || height <= 0 || height > 0.35 || box.max.y > 0.32) return false;
 
     const length = Math.max(0.001, box.max.z - box.min.z);
     const lime = new THREE.Color(BRAND.lime);
@@ -326,7 +314,7 @@
 
   function styleSneakers(root) {
     scene.updateMatrixWorld(true);
-    const shoeRegex = /shoe|sneaker|footwear|trainer|boot|feet|(^|[^a-z])foot([^a-z]|$)/i;
+    const shoeRegex = /shoe|sneaker|footwear|trainer|boot/i;
     let painted = 0;
     root.traverse((obj) => {
       if (!obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
@@ -363,8 +351,6 @@
     modelRoot.updateMatrixWorld(true);
     modelRoot.position.y = restRootY + (restFootY - lowestFootY());
   }
-
-  /* ---------------- Animation ---------------- */
 
   function stripTranslationTracks(clip) {
     if (!clip || !Array.isArray(clip.tracks)) return clip;
@@ -439,8 +425,6 @@
     if (activeAction) activeAction.fadeOut(0.45);
     activeAction = next;
   }
-
-  /* ---------------- Render loop ---------------- */
 
   function resize() {
     if (!renderer || !camera || !containerEl) return;
