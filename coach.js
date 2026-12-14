@@ -1,6 +1,7 @@
 (function () {
-  const HISTORY_KEY = 'wellness_coach_history_v7';
-  const LOGS_KEY = 'wellness_coach_logs_v7';
+  const HISTORY_KEY = 'wellness_coach_history_v10';
+  const LOGS_KEY = 'wellness_coach_logs_v10';
+  const GEMINI_KEY_STORAGE = 'gemini_api_key';
 
   const CLIPS = {
     idle: 'coach-idle.mp4',
@@ -92,6 +93,24 @@
     } catch (_) {}
   }
 
+  function getSavedGeminiKey() {
+    try {
+      const urlKey = new URLSearchParams(window.location.search).get('key');
+      if (urlKey && urlKey.trim()) {
+        localStorage.setItem(GEMINI_KEY_STORAGE, urlKey.trim());
+        return urlKey.trim();
+      }
+      return (
+        localStorage.getItem(GEMINI_KEY_STORAGE) ||
+        localStorage.getItem('leannes_gemini_key') ||
+        localStorage.getItem('apiKey') ||
+        ''
+      ).trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
   function pickNonRepeating(bucket, options) {
     const prev = state.lastVariantIndex[bucket] ?? -1;
     let idx = Math.floor(Math.random() * options.length);
@@ -117,7 +136,7 @@
     for (const div of allDivs) {
       if (
         div.querySelector('.coach-video-stack') ||
-        (div.offsetHeight >= 180 && div.offsetHeight <= 560 && /Jacket|Close-Up|Full Body/i.test(div.textContent || ''))
+        (div.offsetHeight >= 180 && div.offsetHeight <= 580 && /Jacket|Close-Up|Full Body/i.test(div.textContent || ''))
       ) {
         return div;
       }
@@ -156,7 +175,7 @@
       });
     }
 
-    // 1. Hide any duplicate built-in orange pill inside the stage so our single clean pill never overlaps it
+    // Remove duplicate built-in timer pill so only one clean pill renders
     Array.from(stage.querySelectorAll('div, span')).forEach((el) => {
       if (el.classList.contains('coach-countdown-badge') || el.closest('.coach-video-stack')) return;
       const txt = (el.textContent || '').trim();
@@ -165,7 +184,6 @@
       }
     });
 
-    // Ensure camera buttons sit cleanly on top
     stage.querySelectorAll('button').forEach((btn) => {
       btn.style.position = 'relative';
       btn.style.zIndex = '6';
@@ -241,17 +259,7 @@
       'will-change:opacity, transform'
     ].join(';');
 
-    v.addEventListener('ended', () => {
-      v.currentTime = 0.02;
-      v.play().catch(() => {});
-    });
-    v.addEventListener('timeupdate', () => {
-      if (v.duration && v.currentTime >= v.duration - 0.08) {
-        v.currentTime = 0.02;
-        if (v.paused) v.play().catch(() => {});
-      }
-    });
-
+    // Pure native GPU looping (no timeupdate seek resets that cause frame stutter)
     v.src = state.videoCache[key] || CLIPS[key];
     stack.appendChild(v);
     state.videoElements[key] = v;
@@ -269,15 +277,17 @@
           const blob = await res.blob();
           state.videoCache[key] = URL.createObjectURL(blob);
           const existing = state.videoElements[key];
-          if (existing && existing.src !== state.videoCache[key]) {
+          if (existing && !existing.src.startsWith('blob:')) {
+            const wasPlaying = !existing.paused;
             existing.src = state.videoCache[key];
+            if (wasPlaying) existing.play().catch(() => {});
           }
         }
       } catch (_) {}
     }
   }
 
-  function setCoachClip(clipKey) {
+  function setCoachClip(clipKey, restart = false) {
     const stack = ensureVideoStack();
     if (!stack) return;
 
@@ -285,13 +295,12 @@
     const target = getOrCreateClipVideo(key);
     if (!target) return;
 
-    // 2. Always restart clip from beginning when switching routine steps so Step 2/3/4 movement starts fresh
-    const isStepChange = state.currentClipKey !== key || state.activeRoutine;
+    const changed = state.currentClipKey !== key;
     state.currentClipKey = key;
 
-    if (isStepChange && target.readyState >= 1) {
+    if ((changed || restart) && target.readyState >= 1) {
       try {
-        target.currentTime = 0.02;
+        target.currentTime = 0;
       } catch (_) {}
     }
 
@@ -316,7 +325,6 @@
     });
   }
 
-  // 3. Full Body switches to object-fit: contain (so head-to-toe is never cropped off) and expands stage height
   function applyCameraModeToVideo(v, mode) {
     if (!v) return;
     if (mode === 'full') {
@@ -332,7 +340,6 @@
       v.style.transformOrigin = 'center 14%';
       v.style.transform = 'scale(1.22)';
     } else {
-      // jacket (waist-up)
       v.style.objectFit = 'cover';
       v.style.objectPosition = 'center 18%';
       v.style.background = 'transparent';
@@ -345,11 +352,7 @@
     state.cameraMode = mode;
     const stage = findStageContainer();
     if (stage && !state.tvView) {
-      if (mode === 'full') {
-        stage.style.height = '440px';
-      } else {
-        stage.style.height = '';
-      }
+      stage.style.height = mode === 'full' ? '440px' : '';
     }
     Object.values(state.videoElements).forEach((v) => applyCameraModeToVideo(v, mode));
     const img = stage ? stage.querySelector('img') : null;
@@ -384,18 +387,18 @@
       if (active && active.paused && document.visibilityState === 'visible') {
         active.play().catch(() => {});
       }
-    }, 900);
+    }, 1000);
   }
 
   function speakAndAnimate(text, returnClip = 'idle') {
     state.lastReply = text;
-    setCoachClip('talk');
+    setCoachClip('talk', true);
 
     if (window.CoachVoice && typeof window.CoachVoice.speak === 'function') {
       window.CoachVoice.speak(text, {
-        onStart: () => setCoachClip('talk'),
+        onStart: () => setCoachClip('talk', false),
         onEnd: () => {
-          if (!state.activeRoutine) setCoachClip(returnClip);
+          if (!state.activeRoutine) setCoachClip(returnClip, true);
         }
       });
     } else if ('speechSynthesis' in window) {
@@ -404,7 +407,7 @@
       u.rate = 1.0;
       u.pitch = 1.0;
       u.onend = () => {
-        if (!state.activeRoutine) setCoachClip(returnClip);
+        if (!state.activeRoutine) setCoachClip(returnClip, true);
       };
       window.speechSynthesis.speak(u);
     }
@@ -438,26 +441,34 @@
     if (!step) {
       const doneMsg = `Wonderful job finishing ${routine.title}! Take a sip of water and enjoy how good you feel.`;
       stopRoutine(false);
-      renderExchange(routine.title, doneMsg);
+      renderExchange(routine.title, doneMsg, 'Offline Coach');
       if (window.CoachVoice && window.CoachVoice.playSoftChime) window.CoachVoice.playSoftChime('done');
       speakAndAnimate(doneMsg, 'idle');
       return;
     }
 
     state.remainingSeconds = step.seconds;
-    setCoachClip(step.clip);
-
     const stepText = `Step ${state.stepIndex + 1} of ${routine.steps.length}: ${step.cue}`;
     state.lastReply = stepText;
 
     updateTimerBadge(true, `Step ${state.stepIndex + 1}/${routine.steps.length} • ${formatSeconds(state.remainingSeconds)}`);
 
     if (speakStep) {
-      renderExchange(routine.title, stepText);
+      renderExchange(routine.title, stepText, 'Offline Coach');
       if (window.CoachVoice) {
         if (window.CoachVoice.playSoftChime) window.CoachVoice.playSoftChime('step');
-        window.CoachVoice.speak(stepText);
+        // Show talking video while speaking the cue, then transition smoothly to the exercise clip
+        setCoachClip('talk', true);
+        window.CoachVoice.speak(stepText, {
+          onEnd: () => {
+            if (state.activeRoutine) setCoachClip(step.clip, true);
+          }
+        });
+      } else {
+        setCoachClip(step.clip, true);
       }
+    } else {
+      setCoachClip(step.clip, true);
     }
 
     state.countdownInterval = setInterval(() => {
@@ -497,7 +508,7 @@
     state.stepIndex = 0;
     state.remainingSeconds = 0;
     updateTimerBadge(false);
-    if (resetClip) setCoachClip('idle');
+    if (resetClip) setCoachClip('idle', true);
   }
 
   function fixDrawerLayout() {
@@ -599,14 +610,14 @@
     }[ch]));
   }
 
-  function renderExchange(userText, coachText) {
+  function renderExchange(userText, coachText, sourceLabel = 'Offline Coach') {
     const box = getOrCreateReplyBox();
     const activeVoice = window.CoachVoice && window.CoachVoice.getCurrentVoice ? window.CoachVoice.getCurrentVoice() : null;
-    const voiceLabel = activeVoice ? activeVoice.name : 'Offline Voice';
+    const voiceLabel = activeVoice ? activeVoice.name : 'System Voice';
     box.innerHTML = `
       <div style="font-size:12.5px;color:#b45309;font-weight:600;margin-bottom:4px;">You asked: ${escapeHTML(userText)}</div>
       <div style="font-size:14.5px;color:#1f2937;line-height:1.45;">${escapeHTML(coachText)}</div>
-      <div style="font-size:11.5px;color:#9ca3af;margin-top:6px;">Offline Coach • Voice: ${escapeHTML(voiceLabel)}</div>
+      <div style="font-size:11.5px;color:#9ca3af;margin-top:6px;">${escapeHTML(sourceLabel)} • Voice: ${escapeHTML(voiceLabel)}</div>
     `;
   }
 
@@ -622,6 +633,87 @@
     saveJSON(LOGS_KEY, state.logs);
   }
 
+  // Hybrid responder: uses Gemini AI when online + API key is saved, otherwise falls back instantly to smart offline coach
+  async function askHybridCoach(cleanText) {
+    const q = cleanText.toLowerCase();
+
+    // Direct routine control commands always execute locally right away
+    if (/\b(again|repeat|same one|that one|one more time|redo|replay)\b/.test(q)) {
+      const routine = ROUTINES.find((r) => r.id === state.lastTopic) || ROUTINES[0];
+      startRoutine(routine.id, false);
+      return {
+        text: `Let's do ${routine.title} again! Step 1 of ${routine.steps.length}: ${routine.steps[0].cue}`,
+        source: 'Offline Coach'
+      };
+    }
+
+    if (/\b(next|skip|continue|ready|done)\b/.test(q) && state.activeRoutine) {
+      advanceRoutineStep();
+      return { text: state.lastReply, source: 'Offline Coach' };
+    }
+
+    if (/\b(stop|pause|cancel|end routine|break)\b/.test(q)) {
+      stopRoutine(true);
+      return {
+        text: pickNonRepeating('stop', [
+          "Paused right here. Take a sip of water and rest as long as you need.",
+          "No rush at all. We stopped the routine so you can catch your breath."
+        ]),
+        source: 'Offline Coach'
+      };
+    }
+
+    if (/\b(start|begin|go|move|workout|routine)\b/.test(q) && q.split(/\s+/).length <= 5) {
+      const target = q.includes('calm') || q.includes('breath')
+        ? 'calm'
+        : q.includes('energy')
+          ? 'energy'
+          : q.includes('leg') || q.includes('squat') || q.includes('hip')
+            ? 'legs'
+            : state.lastTopic || 'morning';
+      startRoutine(target, false);
+      return { text: state.lastReply, source: 'Offline Coach' };
+    }
+
+    const apiKey = getSavedGeminiKey();
+    if (apiKey && navigator.onLine) {
+      try {
+        const recentTurns = state.history.slice(-6).map((m) => `${m.role === 'user' ? 'Leanne' : 'Coach'}: ${m.text}`).join('\n');
+        const prompt = [
+          "You are Leanne's warm, encouraging, human-sounding personal wellness and gentle movement coach.",
+          "Keep replies conversational, supportive, and concise (2 to 3 short sentences max so it sounds natural when spoken aloud).",
+          "Never use markdown, bullet points, or asterisks.",
+          recentTurns ? `Recent conversation:\n${recentTurns}` : '',
+          `Leanne says: ${cleanText}`
+        ].filter(Boolean).join('\n\n');
+
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.7, maxOutputTokens: 160 }
+            })
+          }
+        );
+
+        if (res.ok) {
+          const data = await res.json();
+          const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (aiText) {
+            return { text: aiText, source: 'Live AI Coach' };
+          }
+        }
+      } catch (_) {
+        // Fall through cleanly to offline coach if offline or network blocked
+      }
+    }
+
+    return { text: generateOfflineResponse(cleanText), source: 'Offline Coach' };
+  }
+
   function generateOfflineResponse(input) {
     const clean = String(input || '').trim();
     const q = clean.toLowerCase();
@@ -630,25 +722,6 @@
       return pickNonRepeating('greet', [
         "Hi Leanne! I'm right here with you. Would you like a quick morning stretch, calm breathing, or to log how you feel?",
         "Hello! Good to see you today. Ask me for an energy boost, gentle stretches, calm breathing, or tap Start on any routine below."
-      ]);
-    }
-
-    if (/\b(again|repeat|same one|that one|one more time|redo|replay)\b/.test(q)) {
-      const routine = ROUTINES.find((r) => r.id === state.lastTopic) || ROUTINES[0];
-      startRoutine(routine.id, false);
-      return `Let's do ${routine.title} again! Step 1 of ${routine.steps.length}: ${routine.steps[0].cue}`;
-    }
-
-    if (/\b(next|skip|continue|ready|done)\b/.test(q) && state.activeRoutine) {
-      advanceRoutineStep();
-      return state.lastReply;
-    }
-
-    if (/\b(stop|pause|cancel|end routine|break)\b/.test(q)) {
-      stopRoutine(true);
-      return pickNonRepeating('stop', [
-        "Paused right here. Take a sip of water and rest as long as you need.",
-        "No rush at all. We stopped the routine so you can catch your breath."
       ]);
     }
 
@@ -667,7 +740,6 @@
 
     if (/\b(breathe|breath|calm|stress|anxious|overwhelmed|relax)\b/.test(q)) {
       state.lastTopic = 'calm';
-      setCoachClip('breathe');
       return pickNonRepeating('calm', [
         "Let's slow down together. Breathe in for four counts, pause for two, and exhale slowly for six. Say 'start calm' for the full three-minute reset.",
         "Drop your shoulders and soften your jaw. Take two slow belly breaths with me right now."
@@ -676,7 +748,6 @@
 
     if (/\b(energy|wake|awake|boost|sluggish|slump)\b/.test(q)) {
       state.lastTopic = 'energy';
-      setCoachClip('arms');
       return pickNonRepeating('energy', [
         "For a steady lift, drink a cool glass of water, roll your shoulders back five times, or say 'start energy' for our 5-Minute Energy Lift.",
         "Light circulation beats pushing hard when you're tired. Stand tall, reach overhead for two deep breaths, or tap Start below."
@@ -685,7 +756,6 @@
 
     if (/\b(stretch|arms|reach|shoulder|upper body|posture)\b/.test(q)) {
       state.lastTopic = 'morning';
-      setCoachClip('arms');
       return pickNonRepeating('stretch', [
         "Try an easy overhead reach. Inhale as both arms float up, then exhale as you lean softly side to side. Say 'start morning' to follow along.",
         "Slow arm sweeps open tight shoulders without strain. Tap Start on Gentle Morning Wake-Up whenever you're ready."
@@ -694,43 +764,33 @@
 
     if (/\b(squat|leg|legs|hip|hips|lower body|knees|sit|sitting)\b/.test(q)) {
       state.lastTopic = 'legs';
-      setCoachClip('squat');
       return pickNonRepeating('legs', [
         "Shallow chair-hover mini squats and slow hip shifts wake up your legs safely. Say 'start legs' to follow along with me.",
         "Keep your knees comfortable and only dip a few inches. Say 'start legs' for the four-minute Lower Body routine."
       ]);
     }
 
-    if (/\b(start|begin|go|move|workout|routine)\b/.test(q)) {
-      const target = q.includes('calm') || q.includes('breath')
-        ? 'calm'
-        : q.includes('energy')
-          ? 'energy'
-          : q.includes('leg') || q.includes('squat') || q.includes('hip')
-            ? 'legs'
-            : state.lastTopic || 'morning';
-      startRoutine(target, false);
-      return state.lastReply;
-    }
-
     const lastRoutine = ROUTINES.find((r) => r.id === state.lastTopic) || ROUTINES[0];
     return pickNonRepeating('general', [
       `I hear you! We can log how you feel, do 60 seconds of calm breathing, or start "${lastRoutine.title}". What sounds best?`,
-      `I'm right here with you offline. Ask me for an energy lift, shoulder or leg stretches, calm breathing, or tap Start on a routine below.`
+      `I'm right here with you. Ask me for an energy lift, shoulder or leg stretches, calm breathing, or tap Start on a routine below.`
     ]);
   }
 
-  function handleUserMessage(rawText) {
+  async function handleUserMessage(rawText) {
     const text = String(rawText || '').trim();
     if (!text) return;
 
-    const reply = generateOfflineResponse(text);
+    renderExchange(text, 'Thinking...', 'Coach');
+    setCoachClip('talk', true);
+
+    const { text: reply, source } = await askHybridCoach(text);
     state.history.push({ role: 'user', text, ts: Date.now() });
     state.history.push({ role: 'coach', text: reply, ts: Date.now() });
     if (state.history.length > 40) state.history = state.history.slice(-40);
     saveJSON(HISTORY_KEY, state.history);
 
-    renderExchange(text, reply);
+    renderExchange(text, reply, source);
     if (!state.activeRoutine) {
       const returnClip = state.lastTopic === 'calm' ? 'breathe' : state.lastTopic === 'legs' ? 'squat' : 'idle';
       speakAndAnimate(reply, returnClip);
@@ -756,7 +816,7 @@
       voices.forEach((v) => {
         const opt = document.createElement('option');
         opt.value = v.voiceURI;
-        const isNatural = /natural|neural|aria|jenny|ava|sonia|samantha/i.test(v.name);
+        const isNatural = /ava|natural|neural|aria|jenny|sonia|samantha/i.test(v.name);
         opt.textContent = `${isNatural ? '★ ' : ''}${v.name} (${v.lang})`;
         if (current && current.voiceURI === v.voiceURI) opt.selected = true;
         sel.appendChild(opt);
@@ -766,6 +826,29 @@
         window.CoachVoice.speak('Hi Leanne! This is how my voice sounds now.');
       });
     });
+  }
+
+  function bindKeySetupInputs() {
+    const modal = findModalRoot();
+    const keyInput = modal.querySelector('input[type="password"], input[placeholder*="AIza" i], input[placeholder*="key" i]');
+    if (!keyInput || keyInput.dataset.keyBound) return;
+    keyInput.dataset.keyBound = '1';
+
+    const existing = getSavedGeminiKey();
+    if (existing && !keyInput.value) keyInput.value = existing;
+
+    const saveBtn = Array.from(modal.querySelectorAll('button')).find((b) =>
+      /save|apply/i.test((b.textContent || '').trim())
+    );
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const val = (keyInput.value || '').trim();
+        if (val) {
+          localStorage.setItem(GEMINI_KEY_STORAGE, val);
+          renderExchange('AI Key Setup', 'Saved your Gemini key! Live conversational answers are active when online, with full offline fallback anytime.', 'Hybrid Ready');
+        }
+      });
+    }
   }
 
   function startVoiceRecognition(inputEl, micBtn) {
@@ -799,6 +882,7 @@
     ensureVideoStack();
     fixDrawerLayout();
     populateVoiceDropdown();
+    bindKeySetupInputs();
 
     const modal = findModalRoot();
     const input = modal.querySelector('input[type="text"], input:not([type])');
@@ -880,13 +964,13 @@
 
   async function init() {
     bindAll();
-    setCoachClip('idle');
+    setCoachClip('idle', false);
     startPlaybackWatchdog();
     warmVideoBlobs();
 
     const observer = new MutationObserver(() => {
       bindAll();
-      if (!state.currentClipKey) setCoachClip('idle');
+      if (!state.currentClipKey) setCoachClip('idle', false);
     });
     observer.observe(document.body, { childList: true, subtree: true });
 

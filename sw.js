@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wellness-coach-offline-v8';
+const CACHE_NAME = 'wellness-coach-offline-v10';
 
 const APP_SHELL = [
   './',
@@ -28,9 +28,7 @@ self.addEventListener('install', (event) => {
         try {
           const res = await fetch(video);
           if (res.ok) await cache.put(video, res);
-        } catch (err) {
-          // Skip missing optional video clips without blocking install
-        }
+        } catch (_) {}
       }
     }).then(() => self.skipWaiting())
   );
@@ -51,9 +49,7 @@ async function handleRangeRequest(request) {
   const cachedResponse = await cache.match(request.url, { ignoreSearch: true });
   const response = cachedResponse || (await fetch(request.url));
 
-  if (!response || !response.ok) {
-    return response;
-  }
+  if (!response || !response.ok) return response;
 
   const arrayBuffer = await response.arrayBuffer();
   const totalBytes = arrayBuffer.byteLength;

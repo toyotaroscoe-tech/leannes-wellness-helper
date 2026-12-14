@@ -1,6 +1,6 @@
 (function () {
-  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v8';
-  const SPEED_PREF_KEY = 'wellness_coach_voice_rate_v8';
+  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v10';
+  const SPEED_PREF_KEY = 'wellness_coach_voice_rate_v10';
   let selectedVoice = null;
   let speaking = false;
   let sentenceQueue = [];
@@ -17,16 +17,14 @@
     else if (lang.startsWith('en')) score += 30;
     else score -= 100;
 
-    // Top priority: Microsoft Ava (Natural HD) / Ava
-    if (name.includes('ava') && name.includes('hd')) score += 300;
-    else if (name.includes('ava')) score += 260;
+    if (name.includes('ava') && name.includes('hd')) score += 320;
+    else if (name.includes('ava')) score += 280;
 
-    // Next priority: other Natural HD / Natural / Neural voices
-    if (name.includes('natural') && name.includes('hd')) score += 220;
-    if (name.includes('natural')) score += 170;
-    if (name.includes('neural')) score += 160;
-    if (name.includes('aria') || name.includes('jenny') || name.includes('emma') || name.includes('sonia')) score += 140;
-    if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 100;
+    if (name.includes('natural') && name.includes('hd')) score += 230;
+    if (name.includes('natural')) score += 180;
+    if (name.includes('neural')) score += 170;
+    if (name.includes('aria') || name.includes('jenny') || name.includes('emma') || name.includes('sonia')) score += 150;
+    if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 110;
 
     if (name.includes('google us english')) score += 45;
     if (name.includes('microsoft')) score += 25;
@@ -83,12 +81,12 @@
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + i * 0.12);
         gain.gain.setValueAtTime(0.0001, now + i * 0.12);
-        gain.gain.exponentialRampToValueAtTime(0.055, now + i * 0.12 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.35);
+        gain.gain.exponentialRampToValueAtTime(0.05, now + i * 0.12 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.34);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start(now + i * 0.12);
-        osc.stop(now + i * 0.12 + 0.38);
+        osc.stop(now + i * 0.12 + 0.36);
       });
     } catch (_) {}
   }
@@ -143,7 +141,7 @@
       if (done) return;
       done = true;
       clearSafety();
-      setTimeout(speakNextChunk, 90);
+      setTimeout(speakNextChunk, 80);
     };
 
     utterance.onend = onChunkDone;
