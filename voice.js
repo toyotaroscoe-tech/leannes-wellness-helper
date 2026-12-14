@@ -22,6 +22,32 @@
     'gemini-2.5-flash-preview-tts'
   ];
 
+  const STANDARD_CUES = [
+    'Hi Leanne! Ready for a gentle stretch or check-in whenever you are.',
+    'Five seconds left.',
+    'Paused. Say resume whenever you are ready.',
+    'Resuming your routine.',
+    'Shoulder & Arm Stretch. Reach softly overhead and roll your shoulders away from your ears.',
+    'Seated Spinal Twist. Sit tall, inhale to lengthen, and gently rotate side to side.',
+    'Side Bend Reach. Reach one arm up and lean gently side to side without rushing.',
+    'Deep Belly Breathing. Inhale through your nose for four counts, exhale slowly for six.',
+    'Gentle Neck Side Tilts. Drop your right ear toward your right shoulder, breathe, then switch sides.',
+    'Slow Shoulder Rolls. Roll both shoulders up, back, and down in smooth, unhurried circles.',
+    'Chest & Arm Opener. Open your arms wide and lift your chest gently as you inhale.',
+    'Seated Cat-Cow Flow. Hands on knees: arch chest forward on inhale, round upper back on exhale.',
+    'Gentle Knee Lifts. Sit or stand tall and alternate lifting one knee at a time with control.',
+    'Chair Sit-to-Stand Squats. Press through your heels to stand tall, then lower slowly back down.',
+    'Heel & Toe Calf Raises. Hold the chair back lightly and rock smoothly from heels to toes.',
+    'Standing Hip & Back Stretch. Soften your knees and hinge forward gently to stretch your back and hips.',
+    'Calming Reset Breath. Shake out your hands and take three slow, steady breaths.',
+    'Gentle Cat-Cow Spine Flow. Inhale as you lift your chest, exhale as you gently round your spine.',
+    '4-7-8 Relaxation Breathing. Breathe in quietly, pause briefly, and let a long, soft exhale melt tension.',
+    'Wonderful job completing Gentle Morning Wake-Up. Take a sip of water and enjoy the rest of your day.',
+    'Wonderful job completing Neck & Upper Back Relief. Take a sip of water and enjoy the rest of your day.',
+    'Wonderful job completing Low-Impact Chair & Balance. Take a sip of water and enjoy the rest of your day.',
+    'Wonderful job completing Evening Tension Release. Take a sip of water and enjoy the rest of your day.'
+  ];
+
   let currentAudio = null;
   let audioCtx = null;
   let analyser = null;
@@ -29,6 +55,17 @@
   let lastError = '';
   let lastStatus = '';
   const levelListeners = new Set();
+
+  function normalizeCacheText(text) {
+    return String(text || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/\b\d+\s*seconds?\s*left\b/g, 'five seconds left')
+      .replace(/\s+/g, ' ')
+      .replace(/[.!?]+$/g, '');
+  }
 
   const AudioCache = {
     dbPromise: null,
@@ -49,7 +86,7 @@
       return this.dbPromise;
     },
     async keyFor(voiceName, text) {
-      const raw = `${voiceName}::${String(text || '').trim().toLowerCase()}`;
+      const raw = `${voiceName}::${normalizeCacheText(text)}`;
       if (crypto && crypto.subtle) {
         const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
         return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -81,6 +118,22 @@
           tx.onerror = () => resolve();
         });
       } catch (e) {}
+    },
+    async count(voiceName) {
+      try {
+        const db = await this.open();
+        return await new Promise((resolve) => {
+          const tx = db.transaction('clips', 'readonly');
+          const req = tx.objectStore('clips').getAll();
+          req.onsuccess = () => {
+            const rows = req.result || [];
+            resolve(voiceName ? rows.filter((r) => r.voiceName === voiceName).length : rows.length);
+          };
+          req.onerror = () => resolve(0);
+        });
+      } catch (e) {
+        return 0;
+      }
     }
   };
 
@@ -200,7 +253,7 @@
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i];
       const avg = sum / (data.length * 255);
-      emitLevel(Math.min(1, avg * 2.6));
+      emitLevel(Math.min(1, avg * 2.8));
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -278,7 +331,7 @@
 
           if (res.status === 429) {
             localStorage.setItem(TTS_COOLDOWN_KEY, String(Date.now() + 15 * 60 * 1000));
-            throw new Error('Gemini free-tier daily voice limit (10/day) reached. Playing device voice automatically.');
+            throw new Error('Gemini free-tier daily voice limit (10/day) reached. Playing cached or device voice automatically.');
           }
           errors.push(`${model}: ${errMsg}`);
           continue;
@@ -338,10 +391,13 @@
       if (preferred) utter.voice = preferred;
 
       let simTimer = null;
+      let phase = 0;
       utter.onstart = () => {
         simTimer = setInterval(() => {
-          emitLevel(0.25 + Math.random() * 0.45);
-        }, 120);
+          phase += 0.7;
+          const wave = 0.28 + 0.52 * Math.abs(Math.sin(phase)) * (0.6 + 0.4 * Math.cos(phase * 1.6));
+          emitLevel(wave);
+        }, 70);
       };
       utter.onend = () => {
         if (simTimer) clearInterval(simTimer);
@@ -384,14 +440,16 @@
     audio.onplay = () => {
       if (analyser) startLevelLoop();
       else {
+        let phase = 0;
         const sim = setInterval(() => {
           if (!currentAudio || currentAudio.paused || currentAudio.ended) {
             clearInterval(sim);
             emitLevel(0);
           } else {
-            emitLevel(0.3 + Math.random() * 0.5);
+            phase += 0.7;
+            emitLevel(0.3 + 0.5 * Math.abs(Math.sin(phase)));
           }
-        }, 110);
+        }, 70);
       }
     };
 
@@ -458,6 +516,38 @@
     speakOffline(cleanText, rate, opts.onEnd);
   }
 
+  async function precachePhrases(phrases, onProgress) {
+    const check = validateKey(getApiKey());
+    if (!check.ok) {
+      return { cached: 0, skipped: 0, error: check.reason };
+    }
+    const voiceName = normalizeVoiceName(localStorage.getItem(VOICE_NAME_KEY));
+    const list = Array.isArray(phrases) && phrases.length ? phrases : STANDARD_CUES;
+    let cached = 0;
+    let skipped = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const phrase = String(list[i] || '').trim();
+      if (!phrase) continue;
+      const existing = await AudioCache.get(voiceName, phrase);
+      if (existing) {
+        skipped++;
+        if (typeof onProgress === 'function') onProgress({ done: i + 1, total: list.length, cached, skipped, status: 'Already cached' });
+        continue;
+      }
+      try {
+        const { blob } = await fetchGeminiAudioBlob(phrase, check.key, voiceName);
+        await AudioCache.set(voiceName, phrase, blob);
+        cached++;
+        if (typeof onProgress === 'function') onProgress({ done: i + 1, total: list.length, cached, skipped, status: `Saved ${cached} new clips` });
+        await new Promise((r) => setTimeout(r, 350));
+      } catch (err) {
+        return { cached, skipped, error: err.message || String(err) };
+      }
+    }
+    return { cached, skipped, error: '' };
+  }
+
   function renderPicker(container) {
     if (!container) return;
     const check = validateKey(getApiKey());
@@ -474,7 +564,7 @@
           <span id="fv-mode-badge" style="background:${badgeBg}; color:#FFFFFF; font-size:0.72rem; font-weight:700; padding:4px 9px; border-radius:999px; white-space:nowrap;">${badgeText}</span>
         </div>
 
-        <div style="font-size:0.78rem; color:#CBD5E1; margin-bottom:6px;">
+        <div id="fv-cache-summary" style="font-size:0.78rem; color:#CBD5E1; margin-bottom:6px;">
           ${check.ok ? 'Gemini AI Voice (Aoede / Leda + Offline Audio Cache)' : 'Offline Device Voice (Works Without Internet)'}
         </div>
 
@@ -495,17 +585,31 @@
           ${lastError || lastStatus}
         </div>
 
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="fv-audition-btn" style="flex:1; background:#F37021; color:#FFFFFF; border:none; border-radius:10px; padding:10px; font-weight:800; font-size:0.88rem; cursor:pointer;">&#9654; Audition Voice</button>
+          <button type="button" id="fv-precache-btn" style="background:#78BE20; color:#1E293B; border:none; border-radius:10px; padding:10px 12px; font-weight:800; font-size:0.84rem; cursor:pointer;">Pre-Cache Cues</button>
           <button type="button" id="fv-stop-btn" style="background:#475569; color:#FFFFFF; border:none; border-radius:10px; padding:10px 14px; font-weight:700; font-size:0.86rem; cursor:pointer;">Stop</button>
         </div>
       </div>
     `;
 
+    const summaryEl = container.querySelector('#fv-cache-summary');
+    if (summaryEl && check.ok) {
+      AudioCache.count(savedVoice).then((cnt) => {
+        summaryEl.textContent = `Gemini AI Voice (${savedVoice}) • ${cnt} audio clip${cnt === 1 ? '' : 's'} cached offline`;
+      });
+    }
+
     const voiceSel = container.querySelector('#fv-voice-select');
     if (voiceSel && check.ok) {
       voiceSel.addEventListener('change', () => {
-        localStorage.setItem(VOICE_NAME_KEY, normalizeVoiceName(voiceSel.value));
+        const nextV = normalizeVoiceName(voiceSel.value);
+        localStorage.setItem(VOICE_NAME_KEY, nextV);
+        if (summaryEl) {
+          AudioCache.count(nextV).then((cnt) => {
+            summaryEl.textContent = `Gemini AI Voice (${nextV}) • ${cnt} audio clip${cnt === 1 ? '' : 's'} cached offline`;
+          });
+        }
       });
     }
 
@@ -545,6 +649,29 @@
       });
     }
 
+    const precacheBtn = container.querySelector('#fv-precache-btn');
+    if (precacheBtn) {
+      precacheBtn.addEventListener('click', async () => {
+        if (!diagBox) return;
+        diagBox.style.display = 'block';
+        diagBox.style.background = 'rgba(243,112,33,0.22)';
+        diagBox.style.borderColor = '#F37021';
+        diagBox.textContent = 'Caching routine cues locally (up to 10/day on free tier)...';
+        const res = await precachePhrases(STANDARD_CUES, (p) => {
+          diagBox.textContent = `Caching routine cues (${p.done}/${p.total}): ${p.cached} saved, ${p.skipped} already cached...`;
+        });
+        if (res.error) {
+          diagBox.style.background = 'rgba(220,38,38,0.25)';
+          diagBox.style.borderColor = '#F87171';
+          diagBox.textContent = `Cached ${res.cached} new (${res.skipped} already saved). Stopped at quota limit: ${res.error}`;
+        } else {
+          diagBox.style.background = 'rgba(120,190,32,0.22)';
+          diagBox.style.borderColor = '#78BE20';
+          diagBox.textContent = `All ${res.cached + res.skipped} routine cues ready offline (${res.cached} newly saved)!`;
+        }
+      });
+    }
+
     const stopBtn = container.querySelector('#fv-stop-btn');
     if (stopBtn) stopBtn.addEventListener('click', stop);
   }
@@ -556,6 +683,8 @@
     setApiKey,
     getApiKey,
     validateKey,
+    precachePhrases,
+    STANDARD_CUES,
     onAudioLevel: null,
     addLevelListener: (fn) => levelListeners.add(fn),
     removeLevelListener: (fn) => levelListeners.delete(fn)
