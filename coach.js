@@ -1,570 +1,778 @@
-/* coach.js — Wellness Coach Controller (Photorealistic 3-View + Smart Dock + Dual-Provider AI Failover) */
+// coach.js — Leanne's Wellness Coach Controller (Offline-Resilient Q&A + Guided Routines + Fallback Chain)
 (function () {
   "use strict";
 
-  const GREETING_TEXT = "Hi Leanne! I'm right here whenever you're ready for a gentle stretch, or a quick check-in.";
+  const GREETING_TEXT = "Hi Leanne! It's good to see you. How are you feeling today?";
+
+  const STORAGE_KEYS = {
+    gemini: "leanne_gemini_key",
+    groq: "leanne_groq_key",
+    openrouter: "leanne_openrouter_key",
+    voiceName: "leanne_tts_voice",
+    voiceEnabled: "leanne_voice_enabled"
+  };
 
   const ROUTINES = [
     {
       id: "morning-wakeup",
       title: "Gentle Morning Wake-Up",
-      duration: "4 min",
-      desc: "Slow overhead reaches, shoulder rolls, and easy breathing to wake up stiff joints.",
+      durationLabel: "3 min · 4 gentle moves",
+      description: "Slow overhead reach, easy side bends, and calm breathing to loosen stiff muscles.",
       steps: [
-        { name: "Deep Calming Breaths", seconds: 30, cue: "Stand or sit tall, rest one hand over your heart, and take slow, easy breaths in through your nose and out through your mouth." },
-        { name: "Overhead Arm Reach", seconds: 35, cue: "Reach both arms gently overhead as you breathe in, lengthening through your fingertips without straining your shoulders." },
-        { name: "Gentle Side Bend", seconds: 40, cue: "Slide one hand down your side and arc the opposite arm softly overhead, breathing into your ribs." },
-        { name: "Shoulder & Chest Opener", seconds: 30, cue: "Roll your shoulders back and down, open your chest, and take one more deep, relaxing breath." }
+        {
+          name: "Overhead Arm & Shoulder Reach",
+          seconds: 35,
+          pose: "arms",
+          instruction: "Stand or sit tall, inhale slowly as you float both arms overhead, and hold a gentle stretch."
+        },
+        {
+          name: "Gentle Side Bend (Both Sides)",
+          seconds: 40,
+          pose: "sidebend",
+          instruction: "Reach one arm softly overhead and lean to the side for an easy ribcage stretch, switching halfway."
+        },
+        {
+          name: "Low-Impact Mini Squat & Knee Lift",
+          seconds: 35,
+          pose: "squat",
+          instruction: "Keep your chest lifted and bend your knees slightly with arms out front for steady balance."
+        },
+        {
+          name: "Calming Heart & Belly Breath",
+          seconds: 30,
+          pose: "breathe",
+          instruction: "Rest one hand over your heart and one on your belly. Inhale slowly through your nose and exhale."
+        }
       ]
     },
     {
       id: "neck-upper-back",
       title: "Neck & Upper Back Relief",
-      duration: "4 min",
-      desc: "Release upper-shoulder tension with unhurried side tilts and gentle torso rotations.",
+      durationLabel: "2.5 min · 3 gentle moves",
+      description: "Eases shoulder tension and upper-back tightness without strain.",
       steps: [
-        { name: "Slow Neck Side Tilts", seconds: 40, cue: "Gently tilt your right ear toward your right shoulder, letting the left side of your neck soften." },
-        { name: "Seated Torso Twist", seconds: 40, cue: "Sit tall and rotate your shoulders gently to one side, keeping your hips steady and breathing smoothly." },
-        { name: "Overhead Stretch & Release", seconds: 35, cue: "Reach your arms up slowly, then float them back down to your sides as you exhale." }
+        {
+          name: "Easy Overhead Chest Opener",
+          seconds: 35,
+          pose: "arms",
+          instruction: "Lift your arms softly overhead and draw your shoulder blades gently down your back."
+        },
+        {
+          name: "Slow Side Neck & Rib Stretch",
+          seconds: 40,
+          pose: "sidebend",
+          instruction: "Tilt gently to one side while keeping both shoulders relaxed, then switch sides halfway."
+        },
+        {
+          name: "Restorative Deep Breathing",
+          seconds: 35,
+          pose: "breathe",
+          instruction: "Let your shoulders drop away from your ears as you take slow, unhurried breaths."
+        }
       ]
     },
     {
       id: "chair-balance",
       title: "Low-Impact Chair & Balance",
-      duration: "5 min",
-      desc: "Supported half-squats, heel raises, and steady posture work using a chair for balance.",
+      durationLabel: "3 min · 3 gentle moves",
+      description: "Builds steady leg strength and hip mobility at a comfortable pace.",
       steps: [
-        { name: "Posture & Breath Reset", seconds: 25, cue: "Stand comfortably near a sturdy chair, soften your knees, and take two steady breaths." },
-        { name: "Gentle Half-Squats", seconds: 45, cue: "Sit your hips back slightly into a shallow, comfortable half-squat, keeping your chest lifted and knees tracking over your toes." },
-        { name: "Overhead Reach & Reset", seconds: 30, cue: "Stand tall, reach both arms overhead for a gentle full-body stretch, and lower slowly." }
+        {
+          name: "Supported Mini Squat Hold",
+          seconds: 40,
+          pose: "squat",
+          instruction: "Hinge gently at your hips and bend your knees slightly, keeping weight balanced through your heels."
+        },
+        {
+          name: "Standing Side Reach",
+          seconds: 40,
+          pose: "sidebend",
+          instruction: "Stand tall with feet hip-width apart and reach smoothly over to each side."
+        },
+        {
+          name: "Grounding Breath & Posture Reset",
+          seconds: 30,
+          pose: "breathe",
+          instruction: "Stand tall with hands on heart and belly, feeling steady and grounded."
+        }
       ]
     },
     {
-      id: "evening-release",
+      id: "evening-unwind",
       title: "Evening Tension Release",
-      duration: "4 min",
-      desc: "Unwind tight muscles and settle your nervous system before rest.",
+      durationLabel: "2 min · 3 gentle moves",
+      description: "Slows your breathing and releases tightness before rest.",
       steps: [
-        { name: "Side Body Unwind", seconds: 40, cue: "Reach one arm softly overhead into an easy side bend, letting your shoulders drop away from your ears." },
-        { name: "Heart & Belly Breathing", seconds: 45, cue: "Place one hand on your heart and one on your belly, slowing your exhale so each breath feels unhurried." }
+        {
+          name: "Slow Evening Overhead Stretch",
+          seconds: 35,
+          pose: "arms",
+          instruction: "Reach upward on a slow inhale and let tension melt out of your arms and shoulders."
+        },
+        {
+          name: "Soft Side Lengthening",
+          seconds: 35,
+          pose: "sidebend",
+          instruction: "Gently lengthen each side of your waist with slow, comfortable breathing."
+        },
+        {
+          name: "Quiet Evening Wind-Down Breath",
+          seconds: 45,
+          pose: "breathe",
+          instruction: "Close your eyes if comfortable, place hands on heart and belly, and take four slow breaths."
+        }
       ]
     }
   ];
 
-  let activeRoutine = null;
-  let stepIndex = 0;
-  let secondsLeft = 0;
-  let isPaused = false;
-  let timerHandle = null;
-  let tvMode = false;
+  const state = {
+    activeRoutine: null,
+    stepIndex: 0,
+    secondsLeft: 0,
+    paused: false,
+    timerId: null,
+    isSending: false
+  };
 
-  function speak(text, opts) {
+  function getSavedKey(type) {
+    try {
+      return (localStorage.getItem(STORAGE_KEYS[type]) || "").trim();
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function saveKey(type, val) {
+    try {
+      if (val && val.trim()) {
+        localStorage.setItem(STORAGE_KEYS[type], val.trim());
+      } else {
+        localStorage.removeItem(STORAGE_KEYS[type]);
+      }
+    } catch (_) {}
+  }
+
+  function speakSafe(text, opts) {
     if (!text) return Promise.resolve();
-    if (window.FamilyVoice && typeof window.FamilyVoice.speak === "function") {
-      return window.FamilyVoice.speak(text, opts || {});
-    }
-    if ("speechSynthesis" in window) {
-      return new Promise((resolve) => {
-        try {
-          window.speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(text);
-          u.rate = 0.94;
-          u.onstart = () => {
-            if (window.CoachUI && window.CoachUI.setSpeaking) window.CoachUI.setSpeaking(true);
-          };
-          u.onend = () => {
-            if (window.CoachUI && window.CoachUI.setSpeaking) window.CoachUI.setSpeaking(false);
-            resolve();
-          };
-          u.onerror = () => {
-            if (window.CoachUI && window.CoachUI.setSpeaking) window.CoachUI.setSpeaking(false);
-            resolve();
-          };
-          window.speechSynthesis.speak(u);
-        } catch (e) {
-          resolve();
-        }
-      });
-    }
+    try {
+      if (window.FamilyVoice && typeof window.FamilyVoice.speak === "function") {
+        return window.FamilyVoice.speak(text, opts || {});
+      }
+    } catch (_) {}
     return Promise.resolve();
   }
 
-  function stopSpeech() {
-    if (window.FamilyVoice && typeof window.FamilyVoice.stop === "function") {
-      window.FamilyVoice.stop();
-    } else if ("speechSynthesis" in window) {
-      try { window.speechSynthesis.cancel(); } catch (e) {}
+  function buildOfflineWellnessReply(prompt) {
+    const q = (prompt || "").toLowerCase();
+
+    if (/\b(tired|fatigue|exhausted|low energy|sleepy|drained)\b/.test(q)) {
+      return "When your energy feels low, keep things extra gentle today. Start with a full glass of water, a protein-rich snack, and try the 2-minute Evening Tension Release or a slow overhead stretch—no need to push hard.";
     }
-    if (window.CoachUI && window.CoachUI.setSpeaking) {
-      window.CoachUI.setSpeaking(false);
+    if (/\b(stiff|sore|tight|ache|back|neck|shoulder|pain)\b/.test(q)) {
+      return "Gentle movement helps ease stiffness without strain. Try the Neck & Upper Back Relief routine right below—move only within a comfortable range, breathe slowly, and stop anytime something feels sharp.";
+    }
+    if (/\b(stress|anxious|overwhelmed|worry|nervous|tense|calm)\b/.test(q)) {
+      return "Take one slow breath in through your nose for 4 seconds, and exhale softly for 6 seconds. You can also tap Evening Tension Release below for a guided 2-minute calming breath session.";
+    }
+    if (/\b(water|hydrate|hydration|drink|thirsty)\b/.test(q)) {
+      return "Sipping water steadily through the day supports energy, joints, and focus. Aim for one glass now and log it in your Food & Hydration tab whenever you're ready.";
+    }
+    if (/\b(sleep|insomnia|rest|bedtime|wake)\b/.test(q)) {
+      return "A calm wind-down helps signal rest: dim bright screens 30 minutes before bed, sip warm herbal tea or water, and try the Evening Tension Release breathing routine below.";
+    }
+    if (/\b(stretch|exercise|workout|routine|move|walk)\b/.test(q)) {
+      return "You can tap any of the Guided Movement Routines right below—Gentle Morning Wake-Up and Low-Impact Chair & Balance are both easy on your joints and take just 3 minutes.";
+    }
+    if (/\b(well|good|great|okay|fine|hello|hi|hey)\b/.test(q)) {
+      return "I'm so glad you checked in, Leanne! Whenever you're ready, we can do a gentle 2-minute stretch together, log how you're feeling, or talk through any wellness question on your mind.";
+    }
+
+    return "I'm right here with you, Leanne. Focus on one small, supportive step right now—a glass of water, a few slow breaths, or one of the gentle guided stretches below. Would you like to start a quick routine or log how you're feeling?";
+  }
+
+  async function askGemini(prompt, key) {
+    const url =
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
+      encodeURIComponent(key);
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                text:
+                  "You are Leanne's warm, encouraging personal wellness coach. Keep answers concise (2-3 friendly sentences), practical, safe, and supportive.\n\nUser: " +
+                  prompt
+              }
+            ]
+          }
+        ]
+      })
+    });
+    if (!res.ok) throw new Error("Gemini HTTP " + res.status);
+    const data = await res.json();
+    const text =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].text;
+    if (!text) throw new Error("Empty Gemini response");
+    return text.trim();
+  }
+
+  async function askOpenAICompatible(endpoint, model, key, prompt, extraHeaders) {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: Object.assign(
+        {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + key
+        },
+        extraHeaders || {}
+      ),
+      body: JSON.stringify({
+        model: model,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are Leanne's warm, encouraging personal wellness coach. Keep answers concise (2-3 friendly sentences), practical, safe, and supportive."
+          },
+          { role: "user", content: prompt }
+        ],
+        max_tokens: 180,
+        temperature: 0.7
+      })
+    });
+    if (!res.ok) throw new Error("API HTTP " + res.status);
+    const data = await res.json();
+    const text =
+      data &&
+      data.choices &&
+      data.choices[0] &&
+      data.choices[0].message &&
+      data.choices[0].message.content;
+    if (!text) throw new Error("Empty API response");
+    return text.trim();
+  }
+
+  async function generateCoachResponse(prompt) {
+    const geminiKey = getSavedKey("gemini");
+    if (geminiKey) {
+      try {
+        const reply = await askGemini(prompt, geminiKey);
+        return { text: reply, source: "Gemini" };
+      } catch (_) {}
+    }
+
+    const groqKey = getSavedKey("groq");
+    if (groqKey) {
+      try {
+        const reply = await askOpenAICompatible(
+          "https://api.groq.com/openai/v1/chat/completions",
+          "llama-3.3-70b-versatile",
+          groqKey,
+          prompt
+        );
+        return { text: reply, source: "Groq" };
+      } catch (_) {}
+    }
+
+    const openrouterKey = getSavedKey("openrouter");
+    if (openrouterKey) {
+      try {
+        const reply = await askOpenAICompatible(
+          "https://openrouter.ai/api/v1/chat/completions",
+          "meta-llama/llama-3.3-70b-instruct:free",
+          openrouterKey,
+          prompt,
+          { "HTTP-Referer": window.location.origin, "X-Title": "Leanne Wellness Helper" }
+        );
+        return { text: reply, source: "OpenRouter" };
+      } catch (_) {}
+    }
+
+    return { text: buildOfflineWellnessReply(prompt), source: "Offline Coach" };
+  }
+
+  function renderReplyBox(userText, coachText, sourceLabel) {
+    const box = document.getElementById("coach-reply-box");
+    if (!box) return;
+    box.style.display = "block";
+    box.innerHTML =
+      '<div style="font-size:12px;color:#7a6f64;margin-bottom:4px;">You asked: <strong>' +
+      escapeHtml(userText) +
+      "</strong></div>" +
+      '<div style="font-size:14px;line-height:1.5;color:#2b2623;">' +
+      escapeHtml(coachText) +
+      "</div>" +
+      '<div style="font-size:11px;color:#8c7f72;margin-top:6px;">Answered via ' +
+      escapeHtml(sourceLabel) +
+      "</div>";
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  async function handleSendQuestion() {
+    if (state.isSending) return;
+    const input = document.getElementById("coach-ask-input");
+    const sendBtn = document.getElementById("coach-ask-send");
+    if (!input) return;
+
+    const text = input.value.trim();
+    if (!text) {
+      input.focus();
+      return;
+    }
+
+    state.isSending = true;
+    input.value = "";
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = "...";
+    }
+
+    renderReplyBox(text, "Thinking...", "Wellness Coach");
+
+    try {
+      const result = await generateCoachResponse(text);
+      renderReplyBox(text, result.text, result.source);
+      speakSafe(result.text);
+    } catch (_) {
+      const fallback = buildOfflineWellnessReply(text);
+      renderReplyBox(text, fallback, "Offline Coach");
+      speakSafe(fallback);
+    } finally {
+      state.isSending = false;
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Send";
+      }
+    }
+  }
+
+  function startVoiceInput() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const input = document.getElementById("coach-ask-input");
+    const micBtn = document.getElementById("coach-ask-mic");
+    if (!SpeechRec) {
+      if (input) {
+        input.placeholder = "Type your question here and tap Send...";
+        input.focus();
+      }
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      if (micBtn) micBtn.textContent = "🎙️";
+      if (window.CoachUI && typeof window.CoachUI.setListening === "function") {
+        window.CoachUI.setListening(true);
+      }
+      rec.onresult = function (ev) {
+        const transcript = ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript;
+        if (transcript && input) {
+          input.value = transcript;
+          handleSendQuestion();
+        }
+      };
+      rec.onend = function () {
+        if (micBtn) micBtn.textContent = "🎤";
+        if (window.CoachUI && typeof window.CoachUI.setListening === "function") {
+          window.CoachUI.setListening(false);
+        }
+      };
+      rec.start();
+    } catch (_) {
+      if (micBtn) micBtn.textContent = "🎤";
     }
   }
 
   function renderRoutinesList() {
-    const listEl = document.getElementById("coach-routines-list");
-    if (!listEl) return;
-    listEl.innerHTML = ROUTINES.map((r) => `
-      <div style="border:1px solid #e2e8f0; border-radius:14px; padding:12px 14px; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:10px;">
-        <div style="min-width:0;">
-          <div style="font-weight:700; font-size:0.95rem; color:#0f172a;">${r.title} <span style="font-weight:600; font-size:0.78rem; color:#f97316; background:#fff7ed; padding:2px 8px; border-radius:999px; margin-left:4px;">${r.duration}</span></div>
-          <div style="font-size:0.82rem; color:#64748b; margin-top:3px; line-height:1.35;">${r.desc}</div>
-        </div>
-        <button type="button" data-start-routine="${r.id}" style="flex-shrink:0; background:#f97316; color:#fff; border:none; border-radius:999px; padding:8px 16px; font-weight:700; font-size:0.85rem; cursor:pointer;">Start</button>
-      </div>
-    `).join("");
+    const list = document.getElementById("coach-routines-list");
+    if (!list) return;
 
-    listEl.querySelectorAll("[data-start-routine]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-start-routine");
+    if (state.activeRoutine) {
+      renderActiveStepCard(list);
+      return;
+    }
+
+    list.innerHTML = ROUTINES.map(function (r) {
+      return (
+        '<div class="coach-routine-card" data-routine-id="' +
+        r.id +
+        '" style="background:#fff;border:1px solid #ece5dc;border-radius:14px;padding:12px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.03);">' +
+        '<div style="flex:1;min-width:0;">' +
+        '<div style="font-weight:700;font-size:15px;color:#2b2623;">' +
+        escapeHtml(r.title) +
+        "</div>" +
+        '<div style="font-size:12px;color:#e06d24;font-weight:600;margin-top:2px;">' +
+        escapeHtml(r.durationLabel) +
+        "</div>" +
+        '<div style="font-size:13px;color:#665c52;margin-top:4px;line-height:1.4;">' +
+        escapeHtml(r.description) +
+        "</div>" +
+        "</div>" +
+        '<button type="button" class="coach-start-routine-btn" data-routine-id="' +
+        r.id +
+        '" style="background:#f37021;color:#fff;border:none;border-radius:999px;padding:9px 16px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;">Start</button>' +
+        "</div>"
+      );
+    }).join("");
+
+    list.querySelectorAll("[data-routine-id]").forEach(function (el) {
+      el.addEventListener("click", function (e) {
+        e.stopPropagation();
+        const id = el.getAttribute("data-routine-id");
         startRoutine(id);
       });
     });
   }
 
-  function startRoutine(routineId) {
-    const found = ROUTINES.find((r) => r.id === routineId);
-    if (!found) return;
-    activeRoutine = found;
-    stepIndex = 0;
-    isPaused = false;
-    runCurrentStep();
+  function renderActiveStepCard(container) {
+    const list = container || document.getElementById("coach-routines-list");
+    if (!list || !state.activeRoutine) return;
+
+    const routine = state.activeRoutine;
+    const step = routine.steps[state.stepIndex];
+    const totalSteps = routine.steps.length;
+    const isLast = state.stepIndex >= totalSteps - 1;
+
+    list.innerHTML =
+      '<div style="background:#fff9f4;border:2px solid #f37021;border-radius:16px;padding:14px 16px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+      '<span style="font-size:12px;font-weight:700;color:#e06d24;text-transform:uppercase;letter-spacing:0.4px;">' +
+      escapeHtml(routine.title) +
+      " · Step " +
+      (state.stepIndex + 1) +
+      " of " +
+      totalSteps +
+      "</span>" +
+      '<span id="coach-step-timer" style="font-size:18px;font-weight:800;color:#2b2623;background:#fff;padding:2px 10px;border-radius:999px;border:1px solid #f0d9c8;">' +
+      state.secondsLeft +
+      "s</span>" +
+      "</div>" +
+      '<div style="font-size:17px;font-weight:800;color:#2b2623;margin-bottom:6px;">' +
+      escapeHtml(step.name) +
+      "</div>" +
+      '<div style="font-size:14px;color:#4f463e;line-height:1.45;margin-bottom:14px;">' +
+      escapeHtml(step.instruction) +
+      "</div>" +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '<button type="button" id="coach-step-pause-btn" style="flex:1;min-width:90px;background:#fff;color:#2b2623;border:1px solid #d9cfc4;border-radius:999px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;">' +
+      (state.paused ? "Resume" : "Pause") +
+      "</button>" +
+      '<button type="button" id="coach-step-next-btn" style="flex:1;min-width:90px;background:#f37021;color:#fff;border:none;border-radius:999px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;">' +
+      (isLast ? "Finish" : "Next Step") +
+      "</button>" +
+      '<button type="button" id="coach-step-done-btn" style="background:#5c9e31;color:#fff;border:none;border-radius:999px;padding:10px 16px;font-weight:700;font-size:13px;cursor:pointer;">Done</button>' +
+      "</div>" +
+      "</div>";
+
+    const pauseBtn = document.getElementById("coach-step-pause-btn");
+    const nextBtn = document.getElementById("coach-step-next-btn");
+    const doneBtn = document.getElementById("coach-step-done-btn");
+
+    if (pauseBtn) {
+      pauseBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        togglePauseRoutine();
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        advanceRoutineStep();
+      });
+    }
+    if (doneBtn) {
+      doneBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        completeRoutine(true);
+      });
+    }
   }
 
-  function runCurrentStep() {
-    if (!activeRoutine) return;
-    const step = activeRoutine.steps[stepIndex];
+  function startRoutine(routineId) {
+    const routine = ROUTINES.find(function (r) {
+      return r.id === routineId;
+    });
+    if (!routine) return;
+
+    stopRoutineTimer();
+    state.activeRoutine = routine;
+    state.stepIndex = 0;
+    state.paused = false;
+    beginCurrentStep();
+  }
+
+  function beginCurrentStep() {
+    if (!state.activeRoutine) return;
+    const step = state.activeRoutine.steps[state.stepIndex];
     if (!step) {
-      completeRoutine();
+      completeRoutine(true);
       return;
     }
 
-    secondsLeft = step.seconds;
-    const activeCard = document.getElementById("coach-active-routine");
-    const listEl = document.getElementById("coach-routines-list");
-    if (activeCard) activeCard.style.display = "block";
-    if (listEl) listEl.style.display = "none";
-
-    updateActiveStepUI();
+    state.secondsLeft = step.seconds;
+    state.paused = false;
+    renderActiveStepCard();
 
     if (window.CoachUI && typeof window.CoachUI.onRoutineStep === "function") {
-      window.CoachUI.onRoutineStep(step.name, step.cue, step.seconds);
+      window.CoachUI.onRoutineStep(step, state.stepIndex, state.activeRoutine.steps.length);
     }
 
-    speak(step.cue, { isRoutine: true });
+    speakSafe(step.instruction);
+    startRoutineTimer();
+  }
 
-    clearInterval(timerHandle);
-    timerHandle = setInterval(() => {
-      if (isPaused || !activeRoutine) return;
-      secondsLeft -= 1;
-      if (secondsLeft <= 0) {
-        clearInterval(timerHandle);
-        stepIndex += 1;
-        runCurrentStep();
-      } else {
-        updateActiveStepUI();
+  function startRoutineTimer() {
+    stopRoutineTimer();
+    state.timerId = window.setInterval(function () {
+      if (!state.activeRoutine || state.paused) return;
+      state.secondsLeft -= 1;
+      const timerEl = document.getElementById("coach-step-timer");
+      if (timerEl) timerEl.textContent = Math.max(0, state.secondsLeft) + "s";
+
+      if (state.secondsLeft <= 0) {
+        advanceRoutineStep();
       }
     }, 1000);
   }
 
-  function updateActiveStepUI() {
-    if (!activeRoutine) return;
-    const step = activeRoutine.steps[stepIndex];
-    if (!step) return;
-    const titleEl = document.getElementById("coach-step-title");
-    const cueEl = document.getElementById("coach-step-cue");
-    const timerEl = document.getElementById("coach-step-timer");
-    const pauseBtn = document.getElementById("coach-step-pause");
-
-    if (titleEl) titleEl.textContent = `${activeRoutine.title} • Step ${stepIndex + 1}/${activeRoutine.steps.length}: ${step.name}`;
-    if (cueEl) cueEl.textContent = step.cue;
-    if (timerEl) {
-      const m = Math.floor(secondsLeft / 60);
-      const s = String(secondsLeft % 60).padStart(2, "0");
-      timerEl.textContent = `${m}:${s}`;
+  function stopRoutineTimer() {
+    if (state.timerId) {
+      clearInterval(state.timerId);
+      state.timerId = null;
     }
-    if (pauseBtn) pauseBtn.textContent = isPaused ? "Resume" : "Pause";
   }
 
-  function completeRoutine() {
-    clearInterval(timerHandle);
-    activeRoutine = null;
-    isPaused = false;
+  function togglePauseRoutine() {
+    if (!state.activeRoutine) return;
+    state.paused = !state.paused;
+    renderActiveStepCard();
+    if (window.CoachUI && typeof window.CoachUI.onRoutinePause === "function") {
+      window.CoachUI.onRoutinePause(state.paused);
+    }
+  }
 
-    const activeCard = document.getElementById("coach-active-routine");
-    const listEl = document.getElementById("coach-routines-list");
-    if (activeCard) activeCard.style.display = "none";
-    if (listEl) listEl.style.display = "flex";
+  function advanceRoutineStep() {
+    if (!state.activeRoutine) return;
+    stopRoutineTimer();
+    if (state.stepIndex + 1 < state.activeRoutine.steps.length) {
+      state.stepIndex += 1;
+      beginCurrentStep();
+    } else {
+      completeRoutine(true);
+    }
+  }
+
+  function completeRoutine(withPraise) {
+    stopRoutineTimer();
+    state.activeRoutine = null;
+    state.stepIndex = 0;
+    state.paused = false;
+    renderRoutinesList();
 
     if (window.CoachUI && typeof window.CoachUI.onRoutineComplete === "function") {
       window.CoachUI.onRoutineComplete();
     }
 
-    speak("Wonderful job! You finished your movement session. Take a sip of water whenever you're ready.");
+    if (withPraise) {
+      const praise = "Wonderful job! You completed your gentle movement routine.";
+      renderReplyBox("Routine Completed", praise, "Wellness Coach");
+      speakSafe(praise);
+    }
   }
 
-  function appendChatBubble(sender, text) {
-    const log = document.getElementById("coach-chat-log");
-    if (!log) return;
-    const isUser = sender === "user";
-    const row = document.createElement("div");
-    row.style.cssText = `display:flex; justify-content:${isUser ? "flex-end" : "flex-start"}; margin-bottom:8px;`;
-    const bubble = document.createElement("div");
-    bubble.style.cssText = isUser
-      ? "background:#f97316; color:#fff; padding:9px 13px; border-radius:14px 14px 4px 14px; max-width:82%; font-size:0.9rem; line-height:1.4;"
-      : "background:#f1f5f9; color:#0f172a; padding:9px 13px; border-radius:14px 14px 14px 4px; max-width:85%; font-size:0.9rem; line-height:1.4; border:1px solid #e2e8f0;";
-    bubble.textContent = text;
-    row.appendChild(bubble);
-    log.appendChild(row);
-    log.scrollTop = log.scrollHeight;
-  }
+  function mountFallbackKeysPanel() {
+    const host =
+      document.getElementById("coach-fallback-keys") ||
+      document.getElementById("family-voice-picker-mount");
+    if (!host) return;
 
-  function getStoredKeys() {
-    return {
-      gemini: localStorage.getItem("leanne_gemini_api_key") || localStorage.getItem("gemini_api_key") || "",
-      groq: localStorage.getItem("leanne_groq_api_key") || "",
-      openrouter: localStorage.getItem("leanne_openrouter_api_key") || ""
-    };
-  }
-
-  async function askCoachAI(question) {
-    const keys = getStoredKeys();
-    const systemPrompt = "You are Leanne's warm, encouraging, concise personal wellness and gentle movement coach. Keep answers supportive, practical, safe, and under 3 short sentences so they sound great spoken aloud.";
-
-    // 1. Try Google Gemini first if key is present
-    if (keys.gemini) {
+    if (window.FamilyVoice && typeof window.FamilyVoice.mountPicker === "function") {
+      const voiceSlot = document.getElementById("family-voice-picker") || host;
       try {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(keys.gemini)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\nLeanne asks: ${question}` }] }]
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (reply) return reply;
-        }
-      } catch (e) {}
+        window.FamilyVoice.mountPicker(voiceSlot);
+      } catch (_) {}
     }
 
-    // 2. Try Groq fallback if key is present
-    if (keys.groq) {
-      try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${keys.groq}`
-          },
-          body: JSON.stringify({
-            model: "llama-3.1-8b-instant",
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: question }
-            ],
-            max_tokens: 180
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data?.choices?.[0]?.message?.content?.trim();
-          if (reply) return reply;
-        }
-      } catch (e) {}
-    }
+    const keysWrap = document.getElementById("coach-fallback-keys") || host;
+    if (keysWrap.querySelector("#coach-api-keys-form")) return;
 
-    // 3. Try OpenRouter free fallback if key is present
-    if (keys.openrouter) {
-      try {
-        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${keys.openrouter}`
-          },
-          body: JSON.stringify({
-            model: "meta-llama/llama-3.2-3b-instruct:free",
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: question }
-            ],
-            max_tokens: 180
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data?.choices?.[0]?.message?.content?.trim();
-          if (reply) return reply;
-        }
-      } catch (e) {}
-    }
+    const form = document.createElement("div");
+    form.id = "coach-api-keys-form";
+    form.style.cssText =
+      "margin-top:10px;padding:12px;background:#faf7f2;border:1px solid #e6ddd2;border-radius:12px;font-size:13px;";
+    form.innerHTML =
+      '<div style="font-weight:700;color:#2b2623;margin-bottom:8px;">AI Chat & Voice Keys (Stored Locally on Device)</div>' +
+      '<div style="display:grid;gap:8px;">' +
+      '<label style="display:block;"><span style="font-size:12px;color:#665c52;">Google Gemini Key (Primary + Neural Voice)</span>' +
+      '<input id="coach-key-gemini" type="password" placeholder="AIza..." value="' +
+      escapeHtml(getSavedKey("gemini")) +
+      '" style="width:100%;margin-top:3px;padding:8px 10px;border:1px solid #d6ccc0;border-radius:8px;font-size:13px;box-sizing:border-box;" /></label>' +
+      '<label style="display:block;"><span style="font-size:12px;color:#665c52;">Groq Free Key (Fast Backup Q&A)</span>' +
+      '<input id="coach-key-groq" type="password" placeholder="gsk_..." value="' +
+      escapeHtml(getSavedKey("groq")) +
+      '" style="width:100%;margin-top:3px;padding:8px 10px;border:1px solid #d6ccc0;border-radius:8px;font-size:13px;box-sizing:border-box;" /></label>' +
+      '<label style="display:block;"><span style="font-size:12px;color:#665c52;">OpenRouter Free Key (Backup Q&A)</span>' +
+      '<input id="coach-key-openrouter" type="password" placeholder="sk-or-..." value="' +
+      escapeHtml(getSavedKey("openrouter")) +
+      '" style="width:100%;margin-top:3px;padding:8px 10px;border:1px solid #d6ccc0;border-radius:8px;font-size:13px;box-sizing:border-box;" /></label>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">' +
+      '<span id="coach-keys-status" style="font-size:12px;color:#5c9e31;font-weight:600;">Offline Coach Q&A always active</span>' +
+      '<button type="button" id="coach-save-keys-btn" style="background:#f37021;color:#fff;border:none;border-radius:999px;padding:7px 14px;font-weight:700;font-size:12px;cursor:pointer;">Save Keys</button>' +
+      "</div>" +
+      "</div>";
 
-    // 4. Built-in offline helpful fallback
-    const q = question.toLowerCase();
-    if (q.includes("shoulder") || q.includes("neck")) {
-      return "Try rolling your shoulders slowly backward five times, then gently tilting one ear toward your shoulder for three calm breaths on each side.";
-    }
-    if (q.includes("tired") || q.includes("energy") || q.includes("fatigue")) {
-      return "Be extra gentle with yourself today. A glass of water and two minutes of slow overhead reaches and deep breathing can give you a soft lift.";
-    }
-    if (q.includes("back") || q.includes("hip") || q.includes("stiff")) {
-      return "A gentle seated torso twist or a supported half-squat near a sturdy chair helps loosen stiffness without straining your joints.";
-    }
-    return "I'm right here with you, Leanne. Try one of our 4-minute gentle movement routines above, or take a slow deep breath and a sip of water.";
-  }
+    keysWrap.appendChild(form);
 
-  function mountFallbackKeysUI() {
-    const mount = document.getElementById("family-voice-picker-mount");
-    if (!mount || document.getElementById("coach-fallback-keys-box")) return;
-
-    const keys = getStoredKeys();
-    const box = document.createElement("div");
-    box.id = "coach-fallback-keys-box";
-    box.style.cssText = "margin-top:12px; padding-top:12px; border-top:1px dashed #cbd5e1; display:flex; flex-direction:column; gap:8px;";
-    box.innerHTML = `
-      <div style="font-weight:700; font-size:0.86rem; color:#0f172a;">Backup AI Chat Keys (Optional Free Failover)</div>
-      <div style="font-size:0.78rem; color:#64748b;">Used automatically for Q&A chat if Google Gemini daily quota is resting.</div>
-      <input id="coach-groq-key-input" type="password" placeholder="Groq API Key (gsk_...)" value="${keys.groq}" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.84rem;" />
-      <input id="coach-or-key-input" type="password" placeholder="OpenRouter API Key (sk-or-...)" value="${keys.openrouter}" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.84rem;" />
-      <button type="button" id="coach-save-fallback-keys" style="align-self:flex-start; background:#0f172a; color:#fff; border:none; border-radius:8px; padding:7px 14px; font-size:0.82rem; font-weight:700; cursor:pointer;">Save Backup Keys</button>
-    `;
-    mount.appendChild(box);
-
-    const saveBtn = document.getElementById("coach-save-fallback-keys");
+    const saveBtn = document.getElementById("coach-save-keys-btn");
     if (saveBtn) {
-      saveBtn.addEventListener("click", () => {
-        const gVal = (document.getElementById("coach-groq-key-input")?.value || "").trim();
-        const oVal = (document.getElementById("coach-or-key-input")?.value || "").trim();
-        if (gVal) localStorage.setItem("leanne_groq_api_key", gVal);
-        else localStorage.removeItem("leanne_groq_api_key");
-        if (oVal) localStorage.setItem("leanne_openrouter_api_key", oVal);
-        else localStorage.removeItem("leanne_openrouter_api_key");
-        saveBtn.textContent = "Saved!";
-        setTimeout(() => { saveBtn.textContent = "Save Backup Keys"; }, 1800);
+      saveBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        const g = document.getElementById("coach-key-gemini");
+        const q = document.getElementById("coach-key-groq");
+        const o = document.getElementById("coach-key-openrouter");
+        if (g) saveKey("gemini", g.value);
+        if (q) saveKey("groq", q.value);
+        if (o) saveKey("openrouter", o.value);
+        const st = document.getElementById("coach-keys-status");
+        if (st) st.textContent = "Saved on device!";
       });
     }
   }
 
   function wireControls() {
-    renderRoutinesList();
+    const sendBtn = document.getElementById("coach-ask-send");
+    const input = document.getElementById("coach-ask-input");
+    const micBtn = document.getElementById("coach-ask-mic");
 
-    const pauseBtn = document.getElementById("coach-step-pause");
-    const nextBtn = document.getElementById("coach-step-next");
-    const doneBtn = document.getElementById("coach-step-done");
-    const tvBtn = document.getElementById("coach-tv-toggle");
-    const voiceToggleBtn = document.getElementById("coach-voice-settings-toggle");
-    const chatInput = document.getElementById("coach-chat-input");
-    const chatSend = document.getElementById("coach-chat-send");
-    const micBtn = document.getElementById("coach-mic-btn");
-
-    if (pauseBtn) {
-      pauseBtn.addEventListener("click", () => {
-        isPaused = !isPaused;
-        updateActiveStepUI();
-        if (window.CoachUI && window.CoachUI.onRoutinePause) {
-          window.CoachUI.onRoutinePause(isPaused);
-        }
+    if (sendBtn && !sendBtn.dataset.wired) {
+      sendBtn.dataset.wired = "1";
+      sendBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleSendQuestion();
       });
     }
 
-    if (nextBtn) {
-      nextBtn.addEventListener("click", () => {
-        clearInterval(timerHandle);
-        stepIndex += 1;
-        runCurrentStep();
-      });
-    }
-
-    if (doneBtn) {
-      doneBtn.addEventListener("click", () => {
-        completeRoutine();
-      });
-    }
-
-    if (tvBtn) {
-      tvBtn.addEventListener("click", () => {
-        tvMode = !tvMode;
-        tvBtn.style.background = tvMode ? "#16a34a" : "rgba(255,255,255,0.22)";
-        if (window.CoachUI && window.CoachUI.setTvMode) {
-          window.CoachUI.setTvMode(tvMode);
-        }
-      });
-    }
-
-    if (voiceToggleBtn) {
-      voiceToggleBtn.addEventListener("click", () => {
-        const panel = document.getElementById("coach-voice-panel");
-        if (!panel) return;
-        const willShow = panel.style.display === "none" || !panel.style.display;
-        panel.style.display = willShow ? "block" : "none";
-        if (willShow) {
-          if (window.FamilyVoice && typeof window.FamilyVoice.renderPicker === "function") {
-            const mount = document.getElementById("family-voice-picker-mount");
-            if (mount && !mount.dataset.rendered) {
-              window.FamilyVoice.renderPicker(mount);
-              mount.dataset.rendered = "1";
-            }
-          }
-          mountFallbackKeysUI();
-        }
-      });
-    }
-
-    async function handleSendChat() {
-      if (!chatInput) return;
-      const text = chatInput.value.trim();
-      if (!text) return;
-      chatInput.value = "";
-      if (window.CoachUI && window.CoachUI.setListening) window.CoachUI.setListening(false);
-      appendChatBubble("user", text);
-
-      const reply = await askCoachAI(text);
-      appendChatBubble("coach", reply);
-      speak(reply);
-    }
-
-    if (chatSend) {
-      chatSend.addEventListener("click", handleSendChat);
-    }
-    if (chatInput) {
-      chatInput.addEventListener("focus", () => {
-        if (window.CoachUI && window.CoachUI.setListening) window.CoachUI.setListening(true);
-      });
-      chatInput.addEventListener("blur", () => {
-        if (window.CoachUI && window.CoachUI.setListening) window.CoachUI.setListening(false);
-      });
-      chatInput.addEventListener("keydown", (e) => {
+    if (input && !input.dataset.wired) {
+      input.dataset.wired = "1";
+      input.addEventListener("keydown", function (e) {
         if (e.key === "Enter") {
           e.preventDefault();
-          handleSendChat();
+          e.stopPropagation();
+          handleSendQuestion();
         }
       });
     }
 
-    if (micBtn) {
-      micBtn.addEventListener("click", () => {
-        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SpeechRec) {
-          appendChatBubble("coach", "Voice typing isn't supported in this browser, so feel free to type your question below.");
-          return;
-        }
-        try {
-          const rec = new SpeechRec();
-          rec.lang = "en-US";
-          if (window.CoachUI && window.CoachUI.setListening) window.CoachUI.setListening(true);
-          micBtn.style.background = "#fee2e2";
-          rec.onresult = (ev) => {
-            const transcript = ev.results?.[0]?.[0]?.transcript || "";
-            if (chatInput && transcript) {
-              chatInput.value = transcript;
-              handleSendChat();
-            }
-          };
-          rec.onend = () => {
-            micBtn.style.background = "#f1f5f9";
-            if (window.CoachUI && window.CoachUI.setListening) window.CoachUI.setListening(false);
-          };
-          rec.start();
-        } catch (e) {}
+    if (micBtn && !micBtn.dataset.wired) {
+      micBtn.dataset.wired = "1";
+      micBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        startVoiceInput();
       });
     }
+
+    renderRoutinesList();
+    mountFallbackKeysPanel();
   }
 
-  function setupFloatingBadgeAndSmartDock() {
-    if (!document.getElementById("coach-floating-badge")) {
-      const badge = document.createElement("button");
-      badge.id = "coach-floating-badge";
+  function ensureCornerStatusBadge() {
+    let badge = document.getElementById("coach-corner-badge");
+    if (!badge) {
+      badge = document.createElement("button");
+      badge.id = "coach-corner-badge";
       badge.type = "button";
-      badge.style.cssText = [
-        "position:fixed",
-        "bottom:78px",
-        "right:18px",
-        "z-index:99998",
-        "background:#0f172a",
-        "color:#fff",
-        "border:1px solid rgba(255,255,255,0.18)",
-        "border-radius:14px",
-        "padding:8px 13px",
-        "display:flex",
-        "align-items:center",
-        "gap:9px",
-        "box-shadow:0 8px 22px rgba(15,23,42,0.28)",
-        "cursor:pointer",
-        "font-family:inherit",
-        "text-align:left"
-      ].join(";");
-      badge.innerHTML = `
-        <span style="width:9px; height:9px; border-radius:50%; background:#4ade80; box-shadow:0 0 8px #4ade80; flex-shrink:0;"></span>
-        <span>
-          <div style="font-weight:700; font-size:0.8rem; line-height:1.15;">Coach Ready</div>
-          <div style="font-size:0.68rem; color:#94a3b8; line-height:1.15;">Photorealistic + Voice Ready</div>
-        </span>
-      `;
-      badge.addEventListener("click", () => {
+      badge.style.cssText =
+        "position:fixed;right:14px;bottom:14px;z-index:9990;background:#1d2420;color:#fff;border:1px solid #3c5443;border-radius:14px;padding:8px 13px;font-size:12px;line-height:1.25;text-align:left;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.22);";
+      badge.innerHTML =
+        '<div style="font-weight:700;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:#78be20;display:inline-block;"></span>Coach Ready</div>' +
+        '<div style="font-size:10px;color:#b8c7bc;">Photorealistic + Offline Q&A</div>';
+      badge.addEventListener("click", function (e) {
+        e.stopPropagation();
         if (window.CoachUI && typeof window.CoachUI.open === "function") {
           window.CoachUI.open();
         }
       });
       document.body.appendChild(badge);
     }
+  }
 
-    // Smart dock: minimize coach only when user clicks navigation outside the coach drawer
-    document.addEventListener("click", (ev) => {
+  function setupMainAppNavigation() {
+    document.addEventListener("click", function (e) {
       const overlay = document.getElementById("coach-drawer-overlay");
-      if (overlay && overlay.contains(ev.target)) return;
-      const badge = document.getElementById("coach-floating-badge");
-      if (badge && badge.contains(ev.target)) return;
-
-      const btn = ev.target.closest("button, a, [role='button']");
+      if (overlay && overlay.contains(e.target)) {
+        return;
+      }
+      const btn = e.target.closest("button, a, [role='button']");
       if (!btn) return;
-      const label = (btn.textContent || btn.getAttribute("aria-label") || "").trim().toLowerCase();
-      if (!label) return;
-
-      if (/(open|wellness coach|coach)/.test(label)) {
+      const label = (btn.textContent || btn.getAttribute("aria-label") || "").toLowerCase();
+      if (/\b(wellness coach|open coach|gentle movement)\b/.test(label)) {
         if (window.CoachUI && typeof window.CoachUI.open === "function") {
           window.CoachUI.open();
         }
-        return;
       }
-
-      if (/(daily check-?in|food|hydration|pattern insights|visit summary|settings)/.test(label)) {
-        if (window.CoachUI && typeof window.CoachUI.close === "function") {
-          window.CoachUI.close();
-        }
-      }
-    }, true);
+    });
   }
 
-  function initCoach() {
+  function init() {
+    ensureCornerStatusBadge();
+    setupMainAppNavigation();
+
     if (window.CoachUI && typeof window.CoachUI.init === "function") {
       window.CoachUI.init();
     }
-    wireControls();
-    setupFloatingBadgeAndSmartDock();
 
-    // Auto-open drawer on launch without calling speak() before first user gesture
-    setTimeout(() => {
+    wireControls();
+
+    const observer = new MutationObserver(function () {
+      const list = document.getElementById("coach-routines-list");
+      const sendBtn = document.getElementById("coach-ask-send");
+      if ((list && list.children.length === 0 && !state.activeRoutine) || (sendBtn && !sendBtn.dataset.wired)) {
+        wireControls();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    window.setTimeout(function () {
       if (window.CoachUI && typeof window.CoachUI.open === "function") {
         window.CoachUI.open();
       }
-    }, 250);
+      wireControls();
+    }, 120);
   }
 
-  window.WellnessCoach = {
-    GREETING_TEXT,
-    ROUTINES,
-    startRoutine,
-    completeRoutine,
-    speak,
-    stopSpeech,
-    open: () => window.CoachUI && window.CoachUI.open && window.CoachUI.open(),
-    close: () => window.CoachUI && window.CoachUI.close && window.CoachUI.close()
+  window.LeanneCoach = {
+    init: init,
+    startRoutine: startRoutine,
+    ask: function (q) {
+      const input = document.getElementById("coach-ask-input");
+      if (input) input.value = q;
+      handleSendQuestion();
+    },
+    greetingText: GREETING_TEXT
   };
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initCoach);
+    document.addEventListener("DOMContentLoaded", init);
   } else {
-    initCoach();
+    init();
   }
 })();
