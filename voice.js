@@ -1,10 +1,12 @@
 (function () {
-  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v4';
+  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v7';
+  const SPEED_PREF_KEY = 'wellness_coach_voice_rate_v7';
   let selectedVoice = null;
   let speaking = false;
   let sentenceQueue = [];
   let activeCallbacks = {};
   let safetyTimer = null;
+  let audioCtx = null;
 
   function scoreVoice(v) {
     const name = (v.name || '').toLowerCase();
@@ -15,17 +17,18 @@
     else if (lang.startsWith('en')) score += 30;
     else score -= 100;
 
-    // Heavily prioritize modern neural / natural / high-definition voices
-    if (name.includes('natural')) score += 120;
-    if (name.includes('neural')) score += 110;
-    if (name.includes('aria') || name.includes('jenny') || name.includes('ava') || name.includes('emma')) score += 95;
-    if (name.includes('google us english')) score += 85;
-    if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 75;
-    if (name.includes('microsoft')) score += 20;
+    // Prioritize natural neural voices first
+    if (name.includes('natural')) score += 160;
+    if (name.includes('neural')) score += 150;
+    if (name.includes('aria') || name.includes('jenny') || name.includes('ava') || name.includes('emma') || name.includes('sonia')) score += 130;
+    if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 100;
 
-    // Penalize older robotic SAPI5 / eSpeak voices
+    // Chrome's built-in "Google US English" sounds robotic/tinny when slowed down; keep below neural voices
+    if (name.includes('google us english')) score += 45;
+    if (name.includes('microsoft')) score += 25;
+
     if (name.includes('david') || name.includes('mark') || name.includes('zira') || name.includes('espeak') || name.includes('desktop')) {
-      score -= 40;
+      score -= 60;
     }
 
     return score;
@@ -61,6 +64,32 @@
     };
   }
 
+  // Gentle Web Audio chime cue for step transitions so audio feels polished even on systems without neural TTS
+  function playSoftChime(type = 'step') {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+      const notes = type === 'done' ? [523.25, 659.25, 783.99] : [523.25, 659.25];
+      notes.forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.12);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.055, now + i * 0.12 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.12);
+        osc.stop(now + i * 0.12 + 0.38);
+      });
+    } catch (_) {}
+  }
+
   function clearSafety() {
     if (safetyTimer) {
       clearTimeout(safetyTimer);
@@ -80,7 +109,6 @@
   }
 
   function splitIntoNaturalChunks(text) {
-    // Split on sentence boundaries so speech flows naturally with pauses and never cuts off mid-paragraph
     const parts = text
       .replace(/([.!?])\s+/g, '$1|')
       .split('|')
@@ -102,9 +130,10 @@
     const voice = selectedVoice || pickBestVoice();
     if (voice) utterance.voice = voice;
 
-    // Natural conversational pacing and warmth
-    utterance.rate = 0.94;
-    utterance.pitch = 1.05;
+    // Keep rate at 1.00 and pitch at 1.00 so Chrome's vocoder doesn't create metallic/robotic artifacts
+    const savedRate = parseFloat(localStorage.getItem(SPEED_PREF_KEY) || '1.0');
+    utterance.rate = Number.isFinite(savedRate) ? savedRate : 1.0;
+    utterance.pitch = 1.0;
     utterance.volume = 1.0;
 
     let done = false;
@@ -112,13 +141,13 @@
       if (done) return;
       done = true;
       clearSafety();
-      setTimeout(speakNextChunk, 110);
+      setTimeout(speakNextChunk, 90);
     };
 
     utterance.onend = onChunkDone;
     utterance.onerror = onChunkDone;
 
-    safetyTimer = setTimeout(onChunkDone, Math.min(Math.max(chunk.length * 95, 2500), 14000));
+    safetyTimer = setTimeout(onChunkDone, Math.min(Math.max(chunk.length * 90, 2500), 14000));
     window.speechSynthesis.speak(utterance);
   }
 
@@ -150,12 +179,16 @@
   window.CoachVoice = {
     speak,
     stop,
+    playSoftChime,
     isSpeaking: () => speaking,
     getVoices: getSortedVoices,
     getCurrentVoice: () => selectedVoice || pickBestVoice(),
     setVoiceByURI: (uri) => {
       localStorage.setItem(VOICE_PREF_KEY, uri);
       pickBestVoice();
+    },
+    setRate: (rate) => {
+      localStorage.setItem(SPEED_PREF_KEY, String(rate));
     }
   };
 })();

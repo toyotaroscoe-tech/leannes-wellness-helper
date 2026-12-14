@@ -1,6 +1,6 @@
 (function () {
-  const HISTORY_KEY = 'wellness_coach_history_v6';
-  const LOGS_KEY = 'wellness_coach_logs_v6';
+  const HISTORY_KEY = 'wellness_coach_history_v7';
+  const LOGS_KEY = 'wellness_coach_logs_v7';
 
   const CLIPS = {
     idle: 'coach-idle.mp4',
@@ -117,7 +117,7 @@
     for (const div of allDivs) {
       if (
         div.querySelector('.coach-video-stack') ||
-        (div.offsetHeight >= 180 && div.offsetHeight <= 440 && /Jacket|Close-Up|Full Body/i.test(div.textContent || ''))
+        (div.offsetHeight >= 180 && div.offsetHeight <= 560 && /Jacket|Close-Up|Full Body/i.test(div.textContent || ''))
       ) {
         return div;
       }
@@ -156,6 +156,16 @@
       });
     }
 
+    // 1. Hide any duplicate built-in orange pill inside the stage so our single clean pill never overlaps it
+    Array.from(stage.querySelectorAll('div, span')).forEach((el) => {
+      if (el.classList.contains('coach-countdown-badge') || el.closest('.coach-video-stack')) return;
+      const txt = (el.textContent || '').trim();
+      if (/^(35s|45s|50s|60s|75s|80s|90s|\d+s)$/i.test(txt)) {
+        el.style.display = 'none';
+      }
+    });
+
+    // Ensure camera buttons sit cleanly on top
     stage.querySelectorAll('button').forEach((btn) => {
       btn.style.position = 'relative';
       btn.style.zIndex = '6';
@@ -174,16 +184,17 @@
         'position:absolute',
         'top:12px',
         'right:12px',
-        'z-index:7',
-        'background:rgba(17,24,39,0.82)',
+        'z-index:8',
+        'background:rgba(17,24,39,0.86)',
         'color:#fff',
         'font-size:12px',
         'font-weight:700',
-        'padding:5px 11px',
+        'padding:5px 12px',
         'border-radius:999px',
         'display:none',
         'align-items:center',
         'gap:6px',
+        'box-shadow:0 2px 8px rgba(0,0,0,0.25)',
         'backdrop-filter:blur(4px)'
       ].join(';');
       stage.appendChild(badge);
@@ -225,8 +236,6 @@
       'inset:0',
       'width:100%',
       'height:100%',
-      'object-fit:cover',
-      'object-position:center top',
       'opacity:0',
       'transition:opacity 0.25s ease, transform 0.35s ease',
       'will-change:opacity, transform'
@@ -276,7 +285,15 @@
     const target = getOrCreateClipVideo(key);
     if (!target) return;
 
+    // 2. Always restart clip from beginning when switching routine steps so Step 2/3/4 movement starts fresh
+    const isStepChange = state.currentClipKey !== key || state.activeRoutine;
     state.currentClipKey = key;
+
+    if (isStepChange && target.readyState >= 1) {
+      try {
+        target.currentTime = 0.02;
+      } catch (_) {}
+    }
 
     const playPromise = target.play();
     if (playPromise && typeof playPromise.catch === 'function') {
@@ -299,25 +316,42 @@
     });
   }
 
+  // 3. Full Body switches to object-fit: contain (so head-to-toe is never cropped off) and expands stage height
   function applyCameraModeToVideo(v, mode) {
     if (!v) return;
-    let transform = 'scale(1.02)';
-    let origin = 'center 18%';
-    if (mode === 'closeup') {
-      transform = 'scale(1.22)';
-      origin = 'center 14%';
-    } else if (mode === 'full') {
-      transform = 'scale(1.0)';
-      origin = 'center center';
+    if (mode === 'full') {
+      v.style.objectFit = 'contain';
+      v.style.objectPosition = 'center center';
+      v.style.background = '#e7e2da';
+      v.style.transformOrigin = 'center center';
+      v.style.transform = 'scale(1.0)';
+    } else if (mode === 'closeup') {
+      v.style.objectFit = 'cover';
+      v.style.objectPosition = 'center 14%';
+      v.style.background = 'transparent';
+      v.style.transformOrigin = 'center 14%';
+      v.style.transform = 'scale(1.22)';
+    } else {
+      // jacket (waist-up)
+      v.style.objectFit = 'cover';
+      v.style.objectPosition = 'center 18%';
+      v.style.background = 'transparent';
+      v.style.transformOrigin = 'center 18%';
+      v.style.transform = 'scale(1.02)';
     }
-    v.style.transformOrigin = origin;
-    v.style.transform = transform;
   }
 
   function applyCameraMode(mode) {
     state.cameraMode = mode;
-    Object.values(state.videoElements).forEach((v) => applyCameraModeToVideo(v, mode));
     const stage = findStageContainer();
+    if (stage && !state.tvView) {
+      if (mode === 'full') {
+        stage.style.height = '440px';
+      } else {
+        stage.style.height = '';
+      }
+    }
+    Object.values(state.videoElements).forEach((v) => applyCameraModeToVideo(v, mode));
     const img = stage ? stage.querySelector('img') : null;
     if (img) applyCameraModeToVideo(img, mode);
   }
@@ -338,6 +372,7 @@
     } else {
       modal.setAttribute('style', modal.dataset.prevStyle || '');
       stage.setAttribute('style', stage.dataset.prevStyle || '');
+      applyCameraMode(state.cameraMode);
       if (btn) btn.textContent = 'TV View';
     }
   }
@@ -366,8 +401,8 @@
     } else if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.rate = 0.94;
-      u.pitch = 1.05;
+      u.rate = 1.0;
+      u.pitch = 1.0;
       u.onend = () => {
         if (!state.activeRoutine) setCoachClip(returnClip);
       };
@@ -404,6 +439,7 @@
       const doneMsg = `Wonderful job finishing ${routine.title}! Take a sip of water and enjoy how good you feel.`;
       stopRoutine(false);
       renderExchange(routine.title, doneMsg);
+      if (window.CoachVoice && window.CoachVoice.playSoftChime) window.CoachVoice.playSoftChime('done');
       speakAndAnimate(doneMsg, 'idle');
       return;
     }
@@ -418,7 +454,10 @@
 
     if (speakStep) {
       renderExchange(routine.title, stepText);
-      if (window.CoachVoice) window.CoachVoice.speak(stepText);
+      if (window.CoachVoice) {
+        if (window.CoachVoice.playSoftChime) window.CoachVoice.playSoftChime('step');
+        window.CoachVoice.speak(stepText);
+      }
     }
 
     state.countdownInterval = setInterval(() => {
@@ -461,7 +500,6 @@
     if (resetClip) setCoachClip('idle');
   }
 
-  // Ensures the Voice & AI Key Setup drawer stays cleanly stacked in document flow and never overlaps the stage
   function fixDrawerLayout() {
     const modal = findModalRoot();
     const setupHeader = Array.from(modal.querySelectorAll('*')).find(
@@ -718,7 +756,7 @@
       voices.forEach((v) => {
         const opt = document.createElement('option');
         opt.value = v.voiceURI;
-        const isNatural = /natural|neural|aria|jenny|ava|google/i.test(v.name);
+        const isNatural = /natural|neural|aria|jenny|ava|sonia|samantha/i.test(v.name);
         opt.textContent = `${isNatural ? '★ ' : ''}${v.name} (${v.lang})`;
         if (current && current.voiceURI === v.voiceURI) opt.selected = true;
         sel.appendChild(opt);
