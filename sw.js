@@ -1,5 +1,5 @@
-/* sw.js - Offline-First Service Worker (v20: Videos + Kokoro-82M Neural Voice Cache) */
-const CACHE_NAME = "wellness-coach-offline-v20";
+/* sw.js - Offline-First Service Worker (v21: Videos + Kokoro-82M Neural Voice Cache) */
+const CACHE_NAME = "wellness-coach-offline-v21";
 const MODEL_CACHE_NAME = "kokoro-voice-model-v12";
 
 const APP_SHELL = [
