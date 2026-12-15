@@ -1,194 +1,370 @@
+/* voice.js - Unified Kokoro-82M Neural Voice Engine (af_heart / af_bella) + Seamless Fallback */
 (function () {
-  const VOICE_PREF_KEY = 'wellness_coach_voice_uri_v10';
-  const SPEED_PREF_KEY = 'wellness_coach_voice_rate_v10';
-  let selectedVoice = null;
-  let speaking = false;
-  let sentenceQueue = [];
-  let activeCallbacks = {};
-  let safetyTimer = null;
+  "use strict";
+
+  const STORAGE_KEY = "wellness_coach_voice_pref_v12";
+  const DEFAULT_KOKORO_VOICE = "af_heart";
+
+  let kokoroTTS = null;
+  let kokoroLoading = null;
+  let kokoroFailed = false;
+  let kokoroStatus = "Not initialized";
+
+  let currentAudio = null;
+  let currentAudioUrl = null;
+  let speakSeq = 0;
+  let isSpeakingFlag = false;
+  let cachedSystemVoices = [];
   let audioCtx = null;
 
-  function scoreVoice(v) {
-    const name = (v.name || '').toLowerCase();
-    const lang = (v.lang || '').toLowerCase();
-    let score = 0;
+  const KOKORO_VOICES = [
+    { id: "af_heart", label: "Kokoro Heart (Studio Warm Female)" },
+    { id: "af_bella", label: "Kokoro Bella (Studio Clear Female)" },
+    { id: "af_sarah", label: "Kokoro Sarah (Soft Calm Female)" },
+    { id: "af_nicole", label: "Kokoro Nicole (Gentle Female)" },
+    { id: "af_nova", label: "Kokoro Nova (Bright Female)" }
+  ];
 
-    if (lang === 'en-us') score += 50;
-    else if (lang.startsWith('en')) score += 30;
-    else score -= 100;
-
-    if (name.includes('ava') && name.includes('hd')) score += 320;
-    else if (name.includes('ava')) score += 280;
-
-    if (name.includes('natural') && name.includes('hd')) score += 230;
-    if (name.includes('natural')) score += 180;
-    if (name.includes('neural')) score += 170;
-    if (name.includes('aria') || name.includes('jenny') || name.includes('emma') || name.includes('sonia')) score += 150;
-    if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('karen')) score += 110;
-
-    if (name.includes('google us english')) score += 45;
-    if (name.includes('microsoft')) score += 25;
-
-    if (name.includes('david') || name.includes('mark') || name.includes('zira') || name.includes('espeak') || name.includes('desktop')) {
-      score -= 60;
-    }
-
-    return score;
-  }
-
-  function getSortedVoices() {
-    if (!('speechSynthesis' in window)) return [];
-    const voices = window.speechSynthesis.getVoices();
-    return [...voices].sort((a, b) => scoreVoice(b) - scoreVoice(a));
-  }
-
-  function pickBestVoice() {
-    const sorted = getSortedVoices();
-    if (!sorted.length) return null;
-
-    const savedUri = localStorage.getItem(VOICE_PREF_KEY);
-    if (savedUri) {
-      const exact = sorted.find((v) => v.voiceURI === savedUri);
-      if (exact) {
-        selectedVoice = exact;
-        return exact;
-      }
-    }
-
-    selectedVoice = sorted[0];
-    return selectedVoice;
-  }
-
-  if ('speechSynthesis' in window) {
-    pickBestVoice();
-    window.speechSynthesis.onvoiceschanged = () => {
-      pickBestVoice();
-    };
-  }
-
-  function playSoftChime(type = 'step') {
+  function playChime(type) {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       if (!audioCtx) audioCtx = new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (audioCtx.state === "suspended") audioCtx.resume();
 
       const now = audioCtx.currentTime;
-      const notes = type === 'done' ? [523.25, 659.25, 783.99] : [523.25, 659.25];
-      notes.forEach((freq, i) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + i * 0.12);
-        gain.gain.setValueAtTime(0.0001, now + i * 0.12);
-        gain.gain.exponentialRampToValueAtTime(0.05, now + i * 0.12 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.34);
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+
+      if (type === "done") {
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.12);
+        osc.frequency.setValueAtTime(783.99, now + 0.24);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.06, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
-        osc.start(now + i * 0.12);
-        osc.stop(now + i * 0.12 + 0.36);
-      });
+        osc.start(now);
+        osc.stop(now + 0.46);
+      } else {
+        osc.frequency.setValueAtTime(587.33, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.045, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      }
     } catch (_) {}
   }
 
-  function clearSafety() {
-    if (safetyTimer) {
-      clearTimeout(safetyTimer);
-      safetyTimer = null;
-    }
+  function cleanText(raw) {
+    return String(raw || "")
+      .replace(/[*_`#>~]+/g, " ")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/\b(\d+)\/(\d+)\b/g, "$1 of $2")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
-  function stop() {
-    clearSafety();
-    sentenceQueue = [];
-    speaking = false;
-    if ('speechSynthesis' in window) {
+  function splitSentences(text) {
+    const cleaned = cleanText(text);
+    if (!cleaned) return [];
+    const parts = cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [cleaned];
+    return parts.map((p) => p.trim()).filter(Boolean);
+  }
+
+  function getSelectedVoiceId() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) return saved;
+    } catch (_) {}
+    return DEFAULT_KOKORO_VOICE;
+  }
+
+  function setPreferredVoice(voiceId) {
+    if (!voiceId) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, voiceId);
+    } catch (_) {}
+  }
+
+  function scoreSystemVoice(v) {
+    const name = (v.name || "").toLowerCase();
+    const lang = (v.lang || "").toLowerCase();
+    let score = 0;
+    if (lang.startsWith("en-us")) score += 40;
+    else if (lang.startsWith("en")) score += 25;
+    else score -= 50;
+
+    if (name.includes("ava") && name.includes("natural")) score += 300;
+    else if (name.includes("aria") && name.includes("natural")) score += 260;
+    else if (name.includes("jenny") && name.includes("natural")) score += 250;
+    else if (name.includes("natural") || name.includes("neural")) score += 210;
+    else if (name.includes("google us english")) score += 120;
+    else if (name.includes("samantha")) score += 115;
+
+    if (name.includes("david") || name.includes("mark") || name.includes("zira")) score -= 40;
+    return score;
+  }
+
+  function loadSystemVoices() {
+    if (!("speechSynthesis" in window)) return [];
+    const raw = window.speechSynthesis.getVoices() || [];
+    if (raw.length) {
+      cachedSystemVoices = raw
+        .slice()
+        .sort((a, b) => scoreSystemVoice(b) - scoreSystemVoice(a));
+    }
+    return cachedSystemVoices;
+  }
+
+  if ("speechSynthesis" in window) {
+    loadSystemVoices();
+    window.speechSynthesis.onvoiceschanged = loadSystemVoices;
+  }
+
+  function pickSystemVoice(preferredName) {
+    const list = loadSystemVoices();
+    if (!list.length) return null;
+    if (preferredName && !preferredName.startsWith("af_")) {
+      const match = list.find((v) => v.name === preferredName);
+      if (match) return match;
+    }
+    return list[0];
+  }
+
+  async function ensureKokoroReady(onProgress) {
+    if (kokoroTTS) return kokoroTTS;
+    if (kokoroFailed) return null;
+    if (kokoroLoading) return kokoroLoading;
+
+    kokoroLoading = (async () => {
+      try {
+        kokoroStatus = "Downloading Kokoro-82M voice model (~80 MB)...";
+        if (typeof onProgress === "function") onProgress(kokoroStatus);
+
+        const mod = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
+        const KokoroTTS = mod.KokoroTTS;
+        if (!KokoroTTS) throw new Error("KokoroTTS export not found");
+
+        const modelId = "onnx-community/Kokoro-82M-v1.0-ONNX";
+        const tts = await KokoroTTS.from_pretrained(modelId, {
+          dtype: "q8",
+          device: "wasm",
+          progress_callback: (info) => {
+            if (info && info.status === "progress" && typeof info.progress === "number") {
+              kokoroStatus = `Caching Kokoro voice: ${Math.round(info.progress)}%`;
+              if (typeof onProgress === "function") onProgress(kokoroStatus);
+            }
+          }
+        });
+
+        kokoroTTS = tts;
+        kokoroStatus = "Kokoro-82M Studio Voice Ready (100% Offline)";
+        if (typeof onProgress === "function") onProgress(kokoroStatus);
+        return tts;
+      } catch (err) {
+        kokoroFailed = true;
+        kokoroStatus = "Using Device Fallback Voice";
+        if (typeof onProgress === "function") onProgress(kokoroStatus);
+        return null;
+      } finally {
+        kokoroLoading = null;
+      }
+    })();
+
+    return kokoroLoading;
+  }
+
+  function stopAudioOnly() {
+    if (currentAudio) {
+      try {
+        currentAudio.pause();
+        currentAudio.src = "";
+      } catch (_) {}
+      currentAudio = null;
+    }
+    if (currentAudioUrl) {
+      try {
+        URL.revokeObjectURL(currentAudioUrl);
+      } catch (_) {}
+      currentAudioUrl = null;
+    }
+    if ("speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
       } catch (_) {}
     }
   }
 
-  function splitIntoNaturalChunks(text) {
-    const parts = text
-      .replace(/([.!?])\s+/g, '$1|')
-      .split('|')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return parts.length ? parts : [text];
+  function stop() {
+    speakSeq++;
+    isSpeakingFlag = false;
+    stopAudioOnly();
   }
 
-  function speakNextChunk() {
-    if (!sentenceQueue.length) {
-      speaking = false;
-      clearSafety();
-      if (activeCallbacks.onEnd) activeCallbacks.onEnd();
-      return;
+  function speakSystemFallback(text, pref, seq, opts) {
+    return new Promise((resolve) => {
+      if (!("speechSynthesis" in window)) {
+        if (opts && typeof opts.onEnd === "function") opts.onEnd();
+        resolve(false);
+        return;
+      }
+      const chunks = splitSentences(text);
+      if (!chunks.length) {
+        if (opts && typeof opts.onEnd === "function") opts.onEnd();
+        resolve(false);
+        return;
+      }
+
+      const chosen = pickSystemVoice(pref);
+      let idx = 0;
+
+      function nextChunk() {
+        if (seq !== speakSeq) {
+          resolve(false);
+          return;
+        }
+        if (idx >= chunks.length) {
+          isSpeakingFlag = false;
+          if (opts && typeof opts.onEnd === "function") opts.onEnd();
+          resolve(true);
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(chunks[idx++]);
+        if (chosen) utter.voice = chosen;
+        utter.rate = 1.0;
+        utter.pitch = 1.0;
+        utter.onstart = () => {
+          isSpeakingFlag = true;
+          if (idx === 1 && opts && typeof opts.onStart === "function") opts.onStart();
+        };
+        utter.onend = () => nextChunk();
+        utter.onerror = () => nextChunk();
+        window.speechSynthesis.speak(utter);
+      }
+
+      nextChunk();
+    });
+  }
+
+  async function speak(text, opts = {}) {
+    const cleaned = cleanText(text);
+    if (!cleaned) return false;
+
+    const seq = ++speakSeq;
+    stopAudioOnly();
+
+    const pref = opts.voice || getSelectedVoiceId();
+    const useKokoro = pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_");
+
+    if (useKokoro) {
+      const tts = await ensureKokoroReady(opts.onStatus);
+      if (seq !== speakSeq) return false;
+
+      if (tts) {
+        try {
+          const kokoroVoice = pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_")
+            ? pref
+            : DEFAULT_KOKORO_VOICE;
+
+          const sentences = splitSentences(cleaned);
+          for (let i = 0; i < sentences.length; i++) {
+            if (seq !== speakSeq) return false;
+            const audio = await tts.generate(sentences[i], { voice: kokoroVoice });
+            if (seq !== speakSeq) return false;
+
+            const blob = audio.toBlob();
+            const url = URL.createObjectURL(blob);
+
+            await new Promise((resolve) => {
+              if (seq !== speakSeq) {
+                URL.revokeObjectURL(url);
+                resolve();
+                return;
+              }
+              stopAudioOnly();
+              currentAudioUrl = url;
+              const el = new Audio(url);
+              currentAudio = el;
+
+              el.onplay = () => {
+                isSpeakingFlag = true;
+                if (i === 0 && opts && typeof opts.onStart === "function") opts.onStart();
+              };
+              el.onended = () => {
+                URL.revokeObjectURL(url);
+                if (currentAudioUrl === url) currentAudioUrl = null;
+                resolve();
+              };
+              el.onerror = () => {
+                URL.revokeObjectURL(url);
+                if (currentAudioUrl === url) currentAudioUrl = null;
+                resolve();
+              };
+              el.play().catch(() => resolve());
+            });
+          }
+
+          if (seq === speakSeq) {
+            isSpeakingFlag = false;
+            if (opts && typeof opts.onEnd === "function") opts.onEnd();
+          }
+          return true;
+        } catch (_) {
+          // Fall through cleanly to system voice if WASM generation throws
+        }
+      }
     }
 
-    const chunk = sentenceQueue.shift();
-    const utterance = new SpeechSynthesisUtterance(chunk);
-    const voice = selectedVoice || pickBestVoice();
-    if (voice) utterance.voice = voice;
-
-    const savedRate = parseFloat(localStorage.getItem(SPEED_PREF_KEY) || '1.0');
-    utterance.rate = Number.isFinite(savedRate) ? savedRate : 1.0;
-    utterance.pitch = 1.0;
-    utterance.volume = 1.0;
-
-    let done = false;
-    const onChunkDone = () => {
-      if (done) return;
-      done = true;
-      clearSafety();
-      setTimeout(speakNextChunk, 80);
-    };
-
-    utterance.onend = onChunkDone;
-    utterance.onerror = onChunkDone;
-
-    safetyTimer = setTimeout(onChunkDone, Math.min(Math.max(chunk.length * 90, 2500), 14000));
-    window.speechSynthesis.speak(utterance);
+    return speakSystemFallback(cleaned, pref, seq, opts);
   }
 
-  function speak(text, callbacks = {}) {
-    const cleanText = String(text || '')
-      .replace(/[*#_`~]/g, '')
-      .replace(/•/g, ',')
-      .replace(/—/g, ', ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  function listVoices() {
+    const sys = loadSystemVoices().map((v) => ({
+      id: v.name,
+      label: `${scoreSystemVoice(v) >= 200 ? "★ " : ""}${v.name} (${v.lang})`,
+      engine: "system"
+    }));
+    const kokoro = KOKORO_VOICES.map((k) => ({
+      id: k.id,
+      label: `★ ${k.label}`,
+      engine: "kokoro"
+    }));
+    return [...kokoro, ...sys];
+  }
 
-    stop();
-    activeCallbacks = callbacks;
-
-    if (!cleanText || !('speechSynthesis' in window)) {
-      if (callbacks.onStart) callbacks.onStart();
-      setTimeout(() => {
-        if (callbacks.onEnd) callbacks.onEnd();
-      }, 2200);
-      return;
+  function getActiveVoiceLabel() {
+    const pref = getSelectedVoiceId();
+    const k = KOKORO_VOICES.find((v) => v.id === pref);
+    if (k) {
+      return kokoroTTS ? `${k.label} (Offline Neural)` : `${k.label} (${kokoroStatus})`;
     }
-
-    speaking = true;
-    if (callbacks.onStart) callbacks.onStart();
-    sentenceQueue = splitIntoNaturalChunks(cleanText);
-    speakNextChunk();
+    const sys = pickSystemVoice(pref);
+    return sys ? sys.name : "Device Default";
   }
+
+  // Warm Kokoro-82M quietly in the background shortly after page load
+  setTimeout(() => {
+    const pref = getSelectedVoiceId();
+    if (pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_")) {
+      ensureKokoroReady().catch(() => {});
+    }
+  }, 1800);
 
   window.CoachVoice = {
     speak,
     stop,
-    playSoftChime,
-    isSpeaking: () => speaking,
-    getVoices: getSortedVoices,
-    getCurrentVoice: () => selectedVoice || pickBestVoice(),
-    setVoiceByURI: (uri) => {
-      localStorage.setItem(VOICE_PREF_KEY, uri);
-      pickBestVoice();
-    },
-    setRate: (rate) => {
-      localStorage.setItem(SPEED_PREF_KEY, String(rate));
-    }
+    playChime,
+    listVoices,
+    setPreferredVoice,
+    getSelectedVoiceId,
+    getActiveVoiceLabel,
+    ensureKokoroReady,
+    isSpeaking: () => isSpeakingFlag
   };
 })();
