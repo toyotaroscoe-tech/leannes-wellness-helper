@@ -1,382 +1,339 @@
-/* voice.js - Unified Kokoro-82M Background Worker Engine (v21: Sentence Chunking + Zero Robotic Fallback) */
+// voice.js — v22 Unified Kokoro-82M Neural Voice Engine (Zero Male Fallback, Pre-Rendered Chunks)
 (function () {
-  "use strict";
-
-  const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
-  const PREF_KEY = "wellness_coach_voice_pref_v21";
+  const PREF_KEY = "wellness_coach_voice_pref_v22";
+  const KOKORO_MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
   const KOKORO_VOICES = [
-    { id: "af_heart", label: "★ Kokoro Heart (Studio Warm Female)", engine: "kokoro" },
-    { id: "af_bella", label: "★ Kokoro Bella (Studio Clear Female)", engine: "kokoro" },
-    { id: "af_sarah", label: "★ Kokoro Sarah (Studio Calm Female)", engine: "kokoro" },
-    { id: "af_nicole", label: "★ Kokoro Nicole (Studio Soft Female)", engine: "kokoro" }
+    { id: "af_heart", label: "Kokoro Heart (Studio Warm Female)" },
+    { id: "af_bella", label: "Kokoro Bella (Studio Gentle Female)" },
+    { id: "af_sarah", label: "Kokoro Sarah (Studio Clear Female)" }
   ];
 
-  const state = {
-    preferredId: "af_heart",
-    worker: null,
-    workerReady: false,
-    workerFailed: false,
-    pending: new Map(),
-    reqSeq: 1,
-    activeAudio: null,
-    speakingToken: 0,
-    statusCallbacks: new Set(),
-    readyCallbacks: []
-  };
+  const MALE_BLOCKLIST = [
+    "david", "mark", "guy", "andrew", "brian", "christopher", "eric", "roger",
+    "steffan", "tony", "davis", "jason", "jacob", "george", "daniel", "james",
+    "richard", "alex", "fred", "tom", "oliver", "arthur", "ryan", "liam", "noah",
+    "male", "man", "boy"
+  ];
 
-  try {
-    const saved = localStorage.getItem(PREF_KEY);
-    if (saved) state.preferredId = saved;
-  } catch (_) {}
-
-  function notifyStatus() {
-    const label = getActiveVoiceLabel();
-    state.statusCallbacks.forEach((cb) => {
-      try {
-        cb(label);
-      } catch (_) {}
-    });
+  let selectedVoiceId = localStorage.getItem(PREF_KEY) || "af_heart";
+  if (!KOKORO_VOICES.some(v => v.id === selectedVoiceId)) {
+    selectedVoiceId = "af_heart";
   }
 
-  function cleanSpeechText(raw) {
+  let worker = null;
+  let workerReady = false;
+  let workerFailed = false;
+  let pendingRequests = new Map();
+  let reqSeq = 1;
+  let activeRunId = 0;
+  let currentAudio = null;
+  let currentBlobUrl = null;
+  let audioCtx = null;
+
+  function isMaleVoice(v) {
+    const name = ((v && v.name) || "").toLowerCase();
+    return MALE_BLOCKLIST.some(bad => name.includes(bad));
+  }
+
+  function pickBestFemaleSystemVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    const all = window.speechSynthesis.getVoices() || [];
+    const femalePool = all.filter(v => !isMaleVoice(v));
+    const pool = femalePool.length ? femalePool : all;
+    if (!pool.length) return null;
+
+    const scored = pool.map(v => {
+      const n = v.name.toLowerCase();
+      const lang = (v.lang || "").toLowerCase();
+      let score = 0;
+      if (lang.startsWith("en-us")) score += 40;
+      else if (lang.startsWith("en")) score += 20;
+      if (n.includes("ava")) score += 300;
+      if (n.includes("natural") || n.includes("neural") || n.includes("hd")) score += 160;
+      if (n.includes("aria") || n.includes("jenny") || n.includes("emma")) score += 140;
+      if (n.includes("samantha") || n.includes("victoria") || n.includes("zira")) score += 80;
+      if (n.includes("female")) score += 50;
+      if (n.includes("google us english")) score += 30;
+      return { v, score };
+    }).sort((a, b) => b.score - a.score);
+
+    return scored[0] ? scored[0].v : null;
+  }
+
+  function cleanText(raw) {
     return String(raw || "")
-      .replace(/[*_#`~>]/g, "")
-      .replace(/\bStep\s+(\d+)\s+of\s+(\d+)\s*:/gi, "Step $1 of $2.")
+      .replace(/[*#_`~>\[\]]+/g, " ")
+      .replace(/https?:\/\/\S+/g, "")
       .replace(/\s+/g, " ")
       .trim();
   }
 
-  function splitIntoSentences(text) {
-    const cleaned = cleanSpeechText(text);
+  function splitSentences(text) {
+    const cleaned = cleanText(text);
     if (!cleaned) return [];
-    const parts = cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [cleaned];
-    return parts.map((s) => s.trim()).filter(Boolean);
+    const rawParts = cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [cleaned];
+    const chunks = [];
+    let buffer = "";
+    for (const part of rawParts) {
+      const p = part.trim();
+      if (!p) continue;
+      if ((buffer + " " + p).trim().length <= 135) {
+        buffer = (buffer + " " + p).trim();
+      } else {
+        if (buffer) chunks.push(buffer);
+        buffer = p;
+      }
+    }
+    if (buffer) chunks.push(buffer);
+    return chunks;
   }
 
-  function createWorkerBlobUrl() {
-    const workerSrc = `
+  function createWorker() {
+    if (worker || workerFailed) return;
+    const workerCode = `
       let tts = null;
-      let loadingPromise = null;
+      let initPromise = null;
 
-      async function loadModel() {
+      async function ensureModel() {
         if (tts) return tts;
-        if (!loadingPromise) {
-          loadingPromise = (async () => {
+        if (!initPromise) {
+          initPromise = (async () => {
             const mod = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js");
-            const KokoroTTS = mod.KokoroTTS || mod.default?.KokoroTTS;
-            tts = await KokoroTTS.from_pretrained("${MODEL_ID}", {
+            const KokoroTTS = mod.KokoroTTS || (mod.default && mod.default.KokoroTTS);
+            tts = await KokoroTTS.from_pretrained("${KOKORO_MODEL}", {
               dtype: "q8",
               device: "wasm"
             });
             return tts;
           })();
         }
-        return loadingPromise;
+        return initPromise;
       }
 
-      self.onmessage = async (ev) => {
-        const msg = ev.data || {};
+      self.onmessage = async (e) => {
+        const msg = e.data || {};
         if (msg.type === "init") {
           try {
-            await loadModel();
+            await ensureModel();
             self.postMessage({ type: "ready" });
           } catch (err) {
             self.postMessage({ type: "error", error: String(err && err.message || err) });
           }
           return;
         }
-        if (msg.type === "speak") {
+        if (msg.type === "synth") {
           try {
-            const engine = await loadModel();
-            const audio = await engine.generate(msg.text, {
-              voice: msg.voice || "af_heart"
-            });
-            const blob = await audio.toBlob();
-            const buf = await blob.arrayBuffer();
-            self.postMessage({ type: "audio", id: msg.id, buf }, [buf]);
+            const model = await ensureModel();
+            const audio = await model.generate(msg.text, { voice: msg.voice || "af_heart" });
+            const wavBlob = await audio.toBlob();
+            self.postMessage({ type: "audio", id: msg.id, blob: wavBlob });
           } catch (err) {
-            self.postMessage({ type: "speak_error", id: msg.id, error: String(err && err.message || err) });
+            self.postMessage({ type: "synth_error", id: msg.id, error: String(err && err.message || err) });
           }
         }
       };
     `;
-    return URL.createObjectURL(new Blob([workerSrc], { type: "application/javascript" }));
-  }
 
-  function bootWorker() {
-    if (state.worker || state.workerFailed) return;
     try {
-      const url = createWorkerBlobUrl();
-      const w = new Worker(url, { type: "module" });
-      w.onmessage = (ev) => {
-        const data = ev.data || {};
+      const blob = new Blob([workerCode], { type: "application/javascript" });
+      const url = URL.createObjectURL(blob);
+      worker = new Worker(url, { type: "module" });
+      worker.onmessage = (e) => {
+        const data = e.data || {};
         if (data.type === "ready") {
-          state.workerReady = true;
-          notifyStatus();
-          while (state.readyCallbacks.length) {
-            const fn = state.readyCallbacks.shift();
-            try { fn(); } catch (_) {}
-          }
+          workerReady = true;
+          window.dispatchEvent(new CustomEvent("coach-voice-ready"));
         } else if (data.type === "error") {
-          state.workerFailed = true;
-          notifyStatus();
-        } else if (data.type === "audio") {
-          const entry = state.pending.get(data.id);
-          if (entry) {
-            state.pending.delete(data.id);
-            clearTimeout(entry.timer);
-            entry.resolve(new Blob([data.buf], { type: "audio/wav" }));
-          }
-        } else if (data.type === "speak_error") {
-          const entry = state.pending.get(data.id);
-          if (entry) {
-            state.pending.delete(data.id);
-            clearTimeout(entry.timer);
-            entry.reject(new Error(data.error || "Worker speech failed"));
-          }
+          workerFailed = true;
+        } else if (data.type === "audio" && pendingRequests.has(data.id)) {
+          const { resolve, timer } = pendingRequests.get(data.id);
+          clearTimeout(timer);
+          pendingRequests.delete(data.id);
+          resolve(data.blob);
+        } else if (data.type === "synth_error" && pendingRequests.has(data.id)) {
+          const { reject, timer } = pendingRequests.get(data.id);
+          clearTimeout(timer);
+          pendingRequests.delete(data.id);
+          reject(new Error(data.error || "Synthesis failed"));
         }
       };
-      w.onerror = () => {
-        state.workerFailed = true;
-        notifyStatus();
+      worker.onerror = () => {
+        workerFailed = true;
       };
-      state.worker = w;
-      w.postMessage({ type: "init" });
+      worker.postMessage({ type: "init" });
     } catch (_) {
-      state.workerFailed = true;
+      workerFailed = true;
     }
   }
 
-  function ensureKokoroReady(cb) {
-    bootWorker();
-    if (state.workerReady) {
-      if (cb) cb();
-      return Promise.resolve(true);
-    }
-    if (state.workerFailed) {
-      return Promise.resolve(false);
-    }
-    return new Promise((resolve) => {
-      const done = () => {
-        if (cb) cb();
-        resolve(state.workerReady);
-      };
-      state.readyCallbacks.push(done);
-      setTimeout(() => resolve(state.workerReady), 20000);
-    });
-  }
-
-  function synthesizeSentenceBlob(sentence, voiceId) {
-    bootWorker();
-    if (!state.worker || state.workerFailed) {
-      return Promise.reject(new Error("Kokoro worker unavailable"));
+  function synthesizeChunk(text, voiceId, timeoutMs = 16000) {
+    createWorker();
+    if (workerFailed || !worker) {
+      return Promise.reject(new Error("Worker unavailable"));
     }
     return new Promise((resolve, reject) => {
-      const id = state.reqSeq++;
+      const id = reqSeq++;
       const timer = setTimeout(() => {
-        state.pending.delete(id);
-        reject(new Error("Sentence synthesis timeout"));
-      }, 28000);
-      state.pending.set(id, { resolve, reject, timer });
-      state.worker.postMessage({
-        type: "speak",
-        id,
-        text: sentence,
-        voice: voiceId || "af_heart"
-      });
+        if (pendingRequests.has(id)) {
+          pendingRequests.delete(id);
+          reject(new Error("Chunk timeout"));
+        }
+      }, timeoutMs);
+      pendingRequests.set(id, { resolve, reject, timer });
+      worker.postMessage({ type: "synth", id, text, voice: voiceId });
     });
   }
 
-  function speakSystemFallback(text, onStart, onEnd) {
-    if (!("speechSynthesis" in window)) {
-      if (onEnd) onEnd();
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(cleanSpeechText(text));
-      const voices = window.speechSynthesis.getVoices() || [];
-      const best =
-        voices.find((v) => /ava.*natural/i.test(v.name)) ||
-        voices.find((v) => /aria.*natural|jenny.*natural/i.test(v.name)) ||
-        voices.find((v) => /natural/i.test(v.name) && /en/i.test(v.lang)) ||
-        voices.find((v) => /en-US/i.test(v.lang));
-      if (best) utter.voice = best;
-      utter.rate = 1.0;
-      utter.pitch = 1.0;
-      utter.onstart = () => { if (onStart) onStart(); };
-      utter.onend = () => { if (onEnd) onEnd(); };
-      utter.onerror = () => { if (onEnd) onEnd(); };
-      window.speechSynthesis.speak(utter);
-    } catch (_) {
-      if (onEnd) onEnd();
-    }
+  function playBlob(blob, runId) {
+    return new Promise((resolve) => {
+      if (runId !== activeRunId) return resolve();
+      if (currentBlobUrl) {
+        try { URL.revokeObjectURL(currentBlobUrl); } catch (_) {}
+        currentBlobUrl = null;
+      }
+      const url = URL.createObjectURL(blob);
+      currentBlobUrl = url;
+      const audio = new Audio(url);
+      currentAudio = audio;
+
+      const finish = () => {
+        if (currentAudio === audio) currentAudio = null;
+        resolve();
+      };
+
+      audio.onended = finish;
+      audio.onerror = finish;
+      audio.play().catch(finish);
+    });
+  }
+
+  function speakSystemFemale(text, runId) {
+    return new Promise((resolve) => {
+      if (runId !== activeRunId || !("speechSynthesis" in window)) return resolve();
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+
+      const utt = new SpeechSynthesisUtterance(text);
+      const best = pickBestFemaleSystemVoice();
+      if (best) utt.voice = best;
+      utt.rate = 0.98;
+      utt.pitch = 1.04;
+      utt.onend = resolve;
+      utt.onerror = resolve;
+      window.speechSynthesis.speak(utt);
+    });
   }
 
   function stop() {
-    state.speakingToken += 1;
-    if (state.activeAudio) {
+    activeRunId++;
+    if (currentAudio) {
       try {
-        state.activeAudio.pause();
-        state.activeAudio.src = "";
+        currentAudio.pause();
+        currentAudio.src = "";
       } catch (_) {}
-      state.activeAudio = null;
+      currentAudio = null;
+    }
+    if (currentBlobUrl) {
+      try { URL.revokeObjectURL(currentBlobUrl); } catch (_) {}
+      currentBlobUrl = null;
     }
     if ("speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch (_) {}
+      try { window.speechSynthesis.cancel(); } catch (_) {}
     }
   }
 
-  async function speak(text, opts) {
-    const options = opts || {};
+  async function speak(text, opts = {}) {
+    const chunks = splitSentences(text);
+    if (!chunks.length) {
+      if (opts.onEnd) opts.onEnd();
+      return;
+    }
+
     stop();
-    const token = ++state.speakingToken;
-    const sentences = splitIntoSentences(text);
-    if (!sentences.length) {
-      if (options.onEnd) options.onEnd();
-      return;
-    }
+    const runId = activeRunId;
+    if (opts.onStart) opts.onStart();
 
-    const useKokoro = state.preferredId.startsWith("af_") && !state.workerFailed;
-    if (!useKokoro) {
-      speakSystemFallback(text, options.onStart, options.onEnd);
-      return;
-    }
+    try {
+      // Pre-fetch chunk 0, and pipeline chunk i+1 while chunk i plays
+      let nextPromise = synthesizeChunk(chunks[0], selectedVoiceId, workerReady ? 15000 : 18000);
 
-    if (!state.workerReady) {
-      await ensureKokoroReady(options.onStatus);
-    }
-    if (token !== state.speakingToken) return;
-
-    if (!state.workerReady) {
-      speakSystemFallback(text, options.onStart, options.onEnd);
-      return;
-    }
-
-    let started = false;
-    let nextBlobPromise = synthesizeSentenceBlob(sentences[0], state.preferredId);
-
-    for (let i = 0; i < sentences.length; i++) {
-      if (token !== state.speakingToken) return;
-      try {
-        const blob = await nextBlobPromise;
-        if (token !== state.speakingToken) return;
-
-        if (i + 1 < sentences.length) {
-          nextBlobPromise = synthesizeSentenceBlob(sentences[i + 1], state.preferredId);
+      for (let i = 0; i < chunks.length; i++) {
+        if (runId !== activeRunId) break;
+        const currentPromise = nextPromise;
+        if (i + 1 < chunks.length) {
+          nextPromise = synthesizeChunk(chunks[i + 1], selectedVoiceId, 16000);
         }
-
-        const url = URL.createObjectURL(blob);
-        await new Promise((resolve) => {
-          const audio = new Audio(url);
-          state.activeAudio = audio;
-          audio.onplay = () => {
-            if (!started) {
-              started = true;
-              if (options.onStart) options.onStart();
-            }
-          };
-          const cleanup = () => {
-            URL.revokeObjectURL(url);
-            if (state.activeAudio === audio) state.activeAudio = null;
-            resolve();
-          };
-          audio.onended = cleanup;
-          audio.onerror = cleanup;
-          audio.play().catch(cleanup);
-        });
-      } catch (_) {
-        if (token === state.speakingToken) {
-          const remaining = sentences.slice(i).join(" ");
-          speakSystemFallback(remaining, started ? null : options.onStart, options.onEnd);
+        try {
+          const blob = await currentPromise;
+          if (runId !== activeRunId) break;
+          await playBlob(blob, runId);
+        } catch (_) {
+          if (runId !== activeRunId) break;
+          await speakSystemFemale(chunks[i], runId);
         }
-        return;
+      }
+    } finally {
+      if (runId === activeRunId && opts.onEnd) {
+        opts.onEnd();
       }
     }
-
-    if (token === state.speakingToken && options.onEnd) {
-      options.onEnd();
-    }
   }
 
-  function playChime(kind) {
+  function playStepChime() {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
-      const ctx = new Ctx();
-      const notes = kind === "done" ? [523.25, 659.25, 783.99] : [587.33, 783.99];
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const now = audioCtx.currentTime;
+      [523.25, 659.25].forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
         osc.type = "sine";
-        osc.frequency.value = freq;
-        const start = ctx.currentTime + idx * 0.14;
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.exponentialRampToValueAtTime(0.08, start + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.05, now + idx * 0.12 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.35);
         osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + 0.36);
+        gain.connect(audioCtx.destination);
+        osc.start(now + idx * 0.12);
+        osc.stop(now + idx * 0.12 + 0.38);
       });
     } catch (_) {}
   }
 
-  function listVoices() {
-    const out = [...KOKORO_VOICES];
-    if ("speechSynthesis" in window) {
-      const sys = window.speechSynthesis.getVoices() || [];
-      sys.forEach((v) => {
-        if (/en/i.test(v.lang)) {
-          out.push({ id: "sys:" + v.name, label: v.name, engine: "system" });
-        }
-      });
+  function getVoices() {
+    return KOKORO_VOICES.slice();
+  }
+
+  function setVoice(id) {
+    if (KOKORO_VOICES.some(v => v.id === id)) {
+      selectedVoiceId = id;
+      localStorage.setItem(PREF_KEY, id);
     }
-    return out;
   }
 
-  function getSelectedVoiceId() {
-    return state.preferredId;
+  function getStatusLabel() {
+    const found = KOKORO_VOICES.find(v => v.id === selectedVoiceId) || KOKORO_VOICES[0];
+    return workerReady
+      ? `${found.label} (Studio Voice Ready)`
+      : `${found.label} (Warming Studio Engine...)`;
   }
 
-  function setPreferredVoice(id) {
-    state.preferredId = id || "af_heart";
-    try {
-      localStorage.setItem(PREF_KEY, state.preferredId);
-    } catch (_) {}
-    if (state.preferredId.startsWith("af_")) {
-      bootWorker();
-    }
-    notifyStatus();
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
   }
-
-  function getActiveVoiceLabel() {
-    const found = KOKORO_VOICES.find((v) => v.id === state.preferredId);
-    if (found) {
-      const tag = state.workerReady
-        ? "(Studio Voice Ready)"
-        : state.workerFailed
-        ? "(Fallback Active)"
-        : "(Warming Studio Voice...)";
-      return `${found.label.replace(/^★\s*/, "")} ${tag}`;
-    }
-    return state.preferredId.replace(/^sys:/, "");
-  }
-
-  bootWorker();
+  createWorker();
 
   window.CoachVoice = {
     speak,
     stop,
-    playChime,
-    listVoices,
-    getSelectedVoiceId,
-    setPreferredVoice,
-    getActiveVoiceLabel,
-    ensureKokoroReady,
-    onStatusChange: (cb) => state.statusCallbacks.add(cb)
+    playStepChime,
+    getVoices,
+    setVoice,
+    getSelectedVoiceId: () => selectedVoiceId,
+    getStatusLabel,
+    isReady: () => workerReady
   };
 })();

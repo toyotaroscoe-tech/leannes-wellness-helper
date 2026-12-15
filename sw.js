@@ -1,15 +1,14 @@
-/* sw.js - Offline-First Service Worker (v21: Videos + Kokoro-82M Neural Voice Cache) */
-const CACHE_NAME = "wellness-coach-offline-v21";
-const MODEL_CACHE_NAME = "kokoro-voice-model-v12";
+// sw.js — v22 Offline Cache (App Shell + 5 Coach Videos + Kokoro-82M Neural Voice Model)
+const CACHE_NAME = "wellness-coach-offline-v22";
+const KOKORO_CACHE = "kokoro-voice-model-v12";
 
-const APP_SHELL = [
+const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json",
-  "./icon-512.svg",
-  "./coach-avatar.png",
-  "./voice.js",
   "./coach.js",
+  "./voice.js",
+  "./sw.js",
+  "./manifest.json",
   "./coach-idle.mp4",
   "./coach-talk.mp4",
   "./coach-arms.mp4",
@@ -20,13 +19,9 @@ const APP_SHELL = [
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      for (const url of APP_SHELL) {
-        try {
-          await cache.add(new Request(url, { cache: "reload" }));
-        } catch (_) {}
-      }
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url)))
+    )
   );
 });
 
@@ -35,76 +30,62 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== MODEL_CACHE_NAME)
+          .filter((k) => k !== CACHE_NAME && k !== KOKORO_CACHE)
           .map((k) => caches.delete(k))
       )
     ).then(() => self.clients.claim())
   );
 });
 
-async function handleRangeVideoRequest(request) {
+async function handleRangeVideo(request) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request.url, { ignoreSearch: true });
   if (!cached) {
     return fetch(request);
   }
   const buf = await cached.arrayBuffer();
-  const total = buf.byteLength;
   const rangeHeader = request.headers.get("range") || "";
   const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
-  if (!match) {
-    return new Response(buf, {
-      status: 200,
-      headers: {
-        "Content-Type": "video/mp4",
-        "Content-Length": String(total),
-        "Accept-Ranges": "bytes"
-      }
-    });
-  }
-  const start = Math.min(Number(match[1]), total - 1);
-  const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+  const start = match ? parseInt(match[1], 10) : 0;
+  const end = match && match[2] ? parseInt(match[2], 10) : buf.byteLength - 1;
   const chunk = buf.slice(start, end + 1);
+
   return new Response(chunk, {
     status: 206,
     statusText: "Partial Content",
     headers: {
       "Content-Type": "video/mp4",
-      "Content-Range": `bytes ${start}-${end}/${total}`,
-      "Content-Length": String(chunk.byteLength),
-      "Accept-Ranges": "bytes"
+      "Content-Range": `bytes ${start}-${end}/${buf.byteLength}`,
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(chunk.byteLength)
     }
   });
-}
-
-function isKokoroOrCdnAsset(urlStr) {
-  return (
-    urlStr.includes("huggingface.co/onnx-community/Kokoro-82M") ||
-    urlStr.includes("cdn.jsdelivr.net/npm/kokoro-js") ||
-    urlStr.includes("cdn.jsdelivr.net/npm/@huggingface/transformers") ||
-    urlStr.endsWith(".onnx") ||
-    urlStr.endsWith(".wasm") ||
-    urlStr.endsWith(".bin")
-  );
 }
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
+  const url = new URL(req.url);
 
-  if (req.headers.has("range") && req.url.endsWith(".mp4")) {
-    event.respondWith(handleRangeVideoRequest(req));
+  // Never intercept live Gemini API calls
+  if (url.hostname.includes("generativelanguage.googleapis.com")) {
     return;
   }
 
-  if (isKokoroOrCdnAsset(req.url)) {
+  // Cache Kokoro-82M ONNX/WASM assets permanently across updates
+  if (
+    url.hostname.includes("huggingface.co") ||
+    url.hostname.includes("jsdelivr.net") ||
+    url.pathname.endsWith(".onnx") ||
+    url.pathname.endsWith(".wasm")
+  ) {
     event.respondWith(
-      caches.open(MODEL_CACHE_NAME).then(async (cache) => {
+      caches.open(KOKORO_CACHE).then(async (cache) => {
         const hit = await cache.match(req);
         if (hit) return hit;
         const fresh = await fetch(req);
         if (fresh && fresh.ok) {
-          cache.put(req, fresh.clone()).catch(() => {});
+          cache.put(req, fresh.clone());
         }
         return fresh;
       })
@@ -112,17 +93,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (req.url.includes("generativelanguage.googleapis.com")) {
+  // Serve cached MP4 range requests cleanly offline
+  if (url.pathname.endsWith(".mp4") && req.headers.has("range")) {
+    event.respondWith(handleRangeVideo(req));
     return;
   }
 
+  // Cache-first for app assets with network update
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          if (res && res.ok && url.origin === self.location.origin) {
+            caches.open(CACHE_NAME).then((c) => c.put(req, res.clone()));
           }
           return res;
         })
