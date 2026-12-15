@@ -1,4 +1,4 @@
-const CACHE_NAME = "wellness-coach-offline-v28";
+const CACHE_NAME = "wellness-coach-offline-v30";
 
 const CORE_ASSETS = [
   "./",
