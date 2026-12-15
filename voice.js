@@ -1,18 +1,21 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY_MODE = "leanne_coach_voice_mode_v27";
+  const STORAGE_KEY_MODE = "leanne_coach_voice_mode_v28";
   let currentMode = localStorage.getItem(STORAGE_KEY_MODE) || "auto";
   let rawSpeak = null;
   let activeUtterance = null;
   let keepAliveTimer = null;
+
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
 
   const MALE_BLOCKLIST = [
     "david", "mark", "george", "guy", "andrew", "brian", "christopher",
     "eric", "jacob", "roger", "steffan", "daniel", "arthur", "oliver",
     "ryan", "thomas", "james", "liam", "noah", "william", "fred", "alex",
     "tom", "lee", "rishi", "aaron", "gordon", "male", "man", "adam",
-    "michael", "fenrir", "puck", "charon", "onyx", "echo", "fable"
+    "michael", "fenrir", "puck", "charon", "onyx", "echo", "fable",
+    "iom", "iol", "tpd", "tpf", "sfb"
   ];
 
   function isMaleName(name) {
@@ -27,6 +30,8 @@
 
   function getBestEnglishFemaleVoice() {
     if (!("speechSynthesis" in window)) return null;
+    if (isAndroid) return null;
+
     const all = window.speechSynthesis.getVoices() || [];
     const english = all.filter((v) => isEnglishVoice(v));
     const englishFemale = english.filter((v) => !isMaleName(v.name));
@@ -65,25 +70,25 @@
 
   function patchGlobalSpeechSynthesis() {
     if (!("speechSynthesis" in window) || typeof window.speechSynthesis.speak !== "function") return;
-    if (window.speechSynthesis.__leannePatchedV27) return;
+    if (window.speechSynthesis.__leannePatchedV28) return;
     rawSpeak = window.speechSynthesis.speak.bind(window.speechSynthesis);
 
     window.speechSynthesis.speak = function (utterance) {
       if (!utterance) return;
       try {
         utterance.lang = "en-US";
-        const best = getBestEnglishFemaleVoice();
-        if (best) {
-          utterance.voice = best;
-        } else {
+        if (isAndroid) {
           utterance.voice = null;
+        } else {
+          const best = getBestEnglishFemaleVoice();
+          utterance.voice = best || null;
         }
         utterance.rate = Math.min(Math.max(utterance.rate || 0.98, 0.85), 1.15);
-        utterance.pitch = Math.min(Math.max(utterance.pitch || 1.02, 0.9), 1.15);
+        utterance.pitch = Math.min(Math.max(utterance.pitch || 1.0, 0.9), 1.15);
       } catch (_) {}
       return rawSpeak(utterance);
     };
-    window.speechSynthesis.__leannePatchedV27 = true;
+    window.speechSynthesis.__leannePatchedV28 = true;
   }
 
   patchGlobalSpeechSynthesis();
@@ -133,12 +138,14 @@
 
       const utter = new SpeechSynthesisUtterance(clean);
       utter.lang = "en-US";
-      const best = getBestEnglishFemaleVoice();
-      if (best) {
-        utter.voice = best;
+      if (isAndroid) {
+        utter.voice = null;
+      } else {
+        const best = getBestEnglishFemaleVoice();
+        if (best) utter.voice = best;
       }
       utter.rate = currentMode === "slow" ? 0.90 : 0.98;
-      utter.pitch = 1.03;
+      utter.pitch = 1.0;
       activeUtterance = utter;
 
       let finished = false;
@@ -186,7 +193,7 @@
 
   function getVoiceOptions() {
     return [
-      { value: "auto", id: "auto", label: "Auto Best (English Female — Instant)" },
+      { value: "auto", id: "auto", label: isAndroid ? "Android System Voice (Voice VIII)" : "Auto Best (English Female — Instant)" },
       { value: "slow", id: "slow", label: "Calm & Gentle Pace (English Female)" }
     ];
   }
@@ -215,6 +222,7 @@
   }
 
   function getActiveVoiceLabel() {
+    if (isAndroid) return "Android System Voice (Voice VIII)";
     const sys = getBestEnglishFemaleVoice();
     return sys ? sys.name : "English Female (Instant)";
   }
