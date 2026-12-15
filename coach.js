@@ -1,4 +1,4 @@
-/* coach.js - Wellness Coach Engine (v17: Guaranteed Q&A Input Bar + Clean Stage + Kokoro-82M) */
+/* coach.js - Wellness Coach Engine (v18: Visible Q&A Always Injected + Kokoro-First Voice + Exact Sync) */
 (function () {
   "use strict";
 
@@ -203,7 +203,7 @@
 
   function hideLegacyOverlays(stage) {
     Array.from(stage.querySelectorAll("button, span, div, img, video")).forEach((el) => {
-      if (el.dataset.v17Keep === "1" || el.closest("[data-v17-keep='1']")) return;
+      if (el.dataset.v18Keep === "1" || el.closest("[data-v18-keep='1']")) return;
       const t = (el.textContent || "").trim();
       if (
         el.tagName === "IMG" ||
@@ -220,7 +220,7 @@
 
   function applyFraming(framing) {
     state.framing = framing;
-    const stage = document.getElementById("v17-coach-stage");
+    const stage = document.getElementById("v18-coach-stage");
     if (stage) {
       if (state.tvMode) {
         stage.style.height = "56vh";
@@ -248,8 +248,8 @@
       }
     });
 
-    document.querySelectorAll("[data-v17-frame]").forEach((btn) => {
-      const active = btn.dataset.v17Frame === framing;
+    document.querySelectorAll("[data-v18-frame]").forEach((btn) => {
+      const active = btn.dataset.v18Frame === framing;
       btn.style.background = active ? "#f97316" : "rgba(255,255,255,0.92)";
       btn.style.color = active ? "#ffffff" : "#1f2937";
     });
@@ -280,9 +280,9 @@
   }
 
   function buildVideoStage(stage) {
-    if (document.getElementById("v17-video-layer")) return;
+    if (document.getElementById("v18-video-layer")) return;
 
-    stage.id = "v17-coach-stage";
+    stage.id = "v18-coach-stage";
     stage.style.position = "relative";
     stage.style.overflow = "hidden";
     stage.style.borderRadius = "14px";
@@ -292,9 +292,9 @@
     Array.from(stage.querySelectorAll("div, span")).forEach((el) => {
       const t = (el.textContent || "").trim();
       if (t.includes("LIVE") || t.includes("Coach Ready")) {
-        el.dataset.v17Keep = "1";
+        el.dataset.v18Keep = "1";
         el.style.zIndex = "8";
-        el.style.maxWidth = "52%";
+        el.style.maxWidth = "44%";
         el.style.overflow = "hidden";
         el.style.textOverflow = "ellipsis";
         el.style.whiteSpace = "nowrap";
@@ -304,25 +304,25 @@
     Array.from(stage.querySelectorAll("button")).forEach((btn) => {
       const label = (btn.textContent || "").trim();
       if (label === "Jacket" || label === "Close-Up" || label === "Full Body") {
-        btn.dataset.v17Keep = "1";
+        btn.dataset.v18Keep = "1";
         if (btn.parentElement) {
           btn.parentElement.style.zIndex = "8";
-          btn.parentElement.dataset.v17Keep = "1";
+          btn.parentElement.dataset.v18Keep = "1";
         }
         if (label === "Jacket") {
-          btn.dataset.v17Frame = "jacket";
+          btn.dataset.v18Frame = "jacket";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("jacket");
           };
         } else if (label === "Close-Up") {
-          btn.dataset.v17Frame = "closeup";
+          btn.dataset.v18Frame = "closeup";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("closeup");
           };
         } else if (label === "Full Body") {
-          btn.dataset.v17Frame = "full";
+          btn.dataset.v18Frame = "full";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("full");
@@ -334,8 +334,8 @@
     hideLegacyOverlays(stage);
 
     const layer = document.createElement("div");
-    layer.id = "v17-video-layer";
-    layer.dataset.v17Keep = "1";
+    layer.id = "v18-video-layer";
+    layer.dataset.v18Keep = "1";
     layer.style.cssText =
       "position:absolute;inset:0;z-index:2;pointer-events:none;background:#182026;";
 
@@ -357,8 +357,8 @@
     stage.appendChild(layer);
 
     const badge = document.createElement("div");
-    badge.id = "v17-step-badge";
-    badge.dataset.v17Keep = "1";
+    badge.id = "v18-step-badge";
+    badge.dataset.v18Keep = "1";
     badge.style.cssText =
       "position:absolute;top:12px;right:12px;z-index:8;background:rgba(15,23,42,0.88);color:#fff;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
     stage.appendChild(badge);
@@ -368,7 +368,7 @@
   }
 
   function updateBadge() {
-    const badge = document.getElementById("v17-step-badge");
+    const badge = document.getElementById("v18-step-badge");
     if (!badge) return;
     if (!state.routine) {
       badge.style.display = "none";
@@ -412,6 +412,7 @@
     updateBadge();
     showReply(step.cue);
 
+    // Show the exact exercise video immediately for this step and speak the instruction once
     speakClip(step.cue, step.clip, step.clip);
 
     if (state.timerId) clearInterval(state.timerId);
@@ -556,7 +557,7 @@
   }
 
   function refreshStatusLine() {
-    const statusEl = document.getElementById("v17-reply-status");
+    const statusEl = document.getElementById("v18-reply-status");
     if (!statusEl) return;
     const voiceLabel = window.CoachVoice
       ? window.CoachVoice.getActiveVoiceLabel()
@@ -567,9 +568,9 @@
 
   function showReply(text, source) {
     state.lastReply = text;
-    const box = document.getElementById("v17-reply-box");
-    const body = document.getElementById("v17-reply-text");
-    const statusEl = document.getElementById("v17-reply-status");
+    const box = document.getElementById("v18-reply-box");
+    const body = document.getElementById("v18-reply-text");
+    const statusEl = document.getElementById("v18-reply-status");
     if (!box || !body) return;
 
     body.textContent = text;
@@ -603,8 +604,8 @@
     const selected = window.CoachVoice.getSelectedVoiceId();
 
     selects.forEach((sel) => {
-      if (sel.dataset.v17Populated === "1") return;
-      sel.dataset.v17Populated = "1";
+      if (sel.dataset.v18Populated === "1") return;
+      sel.dataset.v18Populated = "1";
       sel.innerHTML = "";
       voices.forEach((v) => {
         const opt = document.createElement("option");
@@ -631,14 +632,14 @@
     if (!headings.length) return;
     const headerEl = headings[0];
     const listContainer = headerEl.parentElement;
-    if (!listContainer || document.getElementById("v17-routines-list")) return;
+    if (!listContainer || document.getElementById("v18-routines-list")) return;
 
     Array.from(listContainer.children).forEach((child) => {
       if (child !== headerEl) child.style.display = "none";
     });
 
     const wrap = document.createElement("div");
-    wrap.id = "v17-routines-list";
+    wrap.id = "v18-routines-list";
     wrap.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-top:8px;";
 
     ROUTINES.forEach((r) => {
@@ -669,94 +670,69 @@
   }
 
   function ensureQaAndReplyUi(modal, stage) {
-    if (document.getElementById("v17-qa-wrapper")) return;
+    if (document.getElementById("v18-qa-wrapper")) return;
 
-    // Look for an existing visible text input + Send button inside the modal
-    let input = Array.from(modal.querySelectorAll("input")).find(
-      (el) => el.type === "text" || !el.type
-    );
-    let sendBtn = Array.from(modal.querySelectorAll("button")).find(
-      (b) => (b.textContent || "").trim() === "Send"
-    );
+    // Hide any broken/partially hidden original input rows so there are no duplicate or invisible inputs
+    Array.from(modal.querySelectorAll("input")).forEach((oldInput) => {
+      if (oldInput.type === "password") return;
+      const row = oldInput.closest("div");
+      if (row && !row.textContent.includes("Voice & AI Key Setup")) {
+        row.style.display = "none";
+      }
+    });
 
     const qaWrap = document.createElement("div");
-    qaWrap.id = "v17-qa-wrapper";
-    qaWrap.style.cssText = "margin-top:12px;margin-bottom:8px;position:relative;z-index:5;";
+    qaWrap.id = "v18-qa-wrapper";
+    qaWrap.style.cssText =
+      "margin:12px 0 10px 0;position:relative;z-index:6;display:block;width:100%;";
 
-    if (input && sendBtn && input.offsetParent !== null) {
-      // Reuse existing visible input row and place reply box right underneath
-      const row = sendBtn.parentElement;
-      if (row && row.parentElement) {
-        row.parentElement.insertBefore(qaWrap, row.nextSibling);
-      }
-    } else {
-      // Build a guaranteed visible Q&A bar right below the video stage so it can never be hidden or missing
-      const bar = document.createElement("div");
-      bar.style.cssText =
-        "display:flex;align-items:center;gap:8px;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:6px 8px;box-shadow:0 1px 4px rgba(15,23,42,0.06);";
+    const bar = document.createElement("div");
+    bar.style.cssText =
+      "display:flex;align-items:center;gap:8px;background:#ffffff;border:1.5px solid #cbd5e1;border-radius:12px;padding:6px 8px;box-shadow:0 2px 6px rgba(15,23,42,0.06);";
 
-      input = document.createElement("input");
-      input.type = "text";
-      input.placeholder = "Ask Coach Leanne anything (e.g., energy, stress, knees, water)...";
-      input.style.cssText =
-        "flex:1;border:none;outline:none;font-size:13px;color:#1e293b;background:transparent;padding:6px 4px;min-width:0;";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "Ask Coach Leanne anything (e.g., energy, stress, knees, water)...";
+    input.style.cssText =
+      "flex:1;border:none;outline:none;font-size:13px;color:#1e293b;background:transparent;padding:6px 4px;min-width:0;";
 
-      const micBtn = document.createElement("button");
-      micBtn.type = "button";
-      micBtn.title = "Speak your question";
-      micBtn.textContent = "🎤";
-      micBtn.style.cssText =
-        "background:#f1f5f9;color:#334155;border:none;border-radius:8px;padding:7px 10px;font-size:14px;cursor:pointer;flex-shrink:0;";
+    const micBtn = document.createElement("button");
+    micBtn.type = "button";
+    micBtn.title = "Speak your question";
+    micBtn.textContent = "🎤";
+    micBtn.style.cssText =
+      "background:#f1f5f9;color:#334155;border:none;border-radius:8px;padding:7px 10px;font-size:14px;cursor:pointer;flex-shrink:0;";
 
-      sendBtn = document.createElement("button");
-      sendBtn.type = "button";
-      sendBtn.textContent = "Send";
-      sendBtn.style.cssText =
-        "background:#f97316;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-weight:700;font-size:13px;cursor:pointer;flex-shrink:0;";
+    const sendBtn = document.createElement("button");
+    sendBtn.type = "button";
+    sendBtn.textContent = "Send";
+    sendBtn.style.cssText =
+      "background:#f97316;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-weight:700;font-size:13px;cursor:pointer;flex-shrink:0;";
 
-      bar.appendChild(input);
-      bar.appendChild(micBtn);
-      bar.appendChild(sendBtn);
-      qaWrap.appendChild(bar);
-
-      if (stage && stage.parentElement) {
-        stage.parentElement.insertBefore(qaWrap, stage.nextSibling);
-      }
-
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRec) {
-        micBtn.onclick = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const rec = new SpeechRec();
-          rec.lang = "en-US";
-          rec.interimResults = false;
-          micBtn.style.background = "#ef4444";
-          micBtn.style.color = "#fff";
-          rec.onresult = (ev) => {
-            const spoken = ev.results?.[0]?.[0]?.transcript || "";
-            if (spoken) handleUserMessage(spoken);
-          };
-          rec.onend = () => {
-            micBtn.style.background = "#f1f5f9";
-            micBtn.style.color = "#334155";
-          };
-          rec.start();
-        };
-      } else {
-        micBtn.style.display = "none";
-      }
-    }
+    bar.appendChild(input);
+    bar.appendChild(micBtn);
+    bar.appendChild(sendBtn);
+    qaWrap.appendChild(bar);
 
     const replyBox = document.createElement("div");
-    replyBox.id = "v17-reply-box";
+    replyBox.id = "v18-reply-box";
     replyBox.style.cssText =
-      "display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#1e293b;line-height:1.45;";
+      "display:block;margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#1e293b;line-height:1.45;";
     replyBox.innerHTML = `
-      <div id="v17-reply-text"></div>
-      <div id="v17-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;"></div>
+      <div id="v18-reply-text">Hi Leanne! Ask me a question above or tap Start on any routine below.</div>
+      <div id="v18-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;">Offline Coach • Initializing Studio Voice...</div>
     `;
     qaWrap.appendChild(replyBox);
+
+    // Anchor directly above GUIDED MOVEMENT ROUTINES (or right below the stage)
+    const routinesHeader = Array.from(modal.querySelectorAll("*")).find(
+      (el) => (el.textContent || "").trim() === "GUIDED MOVEMENT ROUTINES"
+    );
+    if (routinesHeader && routinesHeader.parentElement) {
+      routinesHeader.parentElement.insertBefore(qaWrap, routinesHeader);
+    } else if (stage && stage.parentElement) {
+      stage.parentElement.insertBefore(qaWrap, stage.nextSibling);
+    }
 
     const submit = () => {
       const val = input.value;
@@ -777,6 +753,32 @@
         submit();
       }
     });
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRec) {
+      micBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rec = new SpeechRec();
+        rec.lang = "en-US";
+        rec.interimResults = false;
+        micBtn.style.background = "#ef4444";
+        micBtn.style.color = "#fff";
+        rec.onresult = (ev) => {
+          const spoken = ev.results?.[0]?.[0]?.transcript || "";
+          if (spoken) handleUserMessage(spoken);
+        };
+        rec.onend = () => {
+          micBtn.style.background = "#f1f5f9";
+          micBtn.style.color = "#334155";
+        };
+        rec.start();
+      };
+    } else {
+      micBtn.style.display = "none";
+    }
+
+    setTimeout(refreshStatusLine, 600);
   }
 
   function wireLayout(modal) {

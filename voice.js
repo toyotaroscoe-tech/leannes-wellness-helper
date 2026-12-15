@@ -1,4 +1,4 @@
-/* voice.js - Unified Kokoro-82M Web Worker Voice Engine (v16: Zero UI Freeze + Instant Playback) */
+/* voice.js - Unified Kokoro-82M Web Worker Voice Engine (v18: Always Uses Kokoro Heart First) */
 (function () {
   "use strict";
 
@@ -8,7 +8,8 @@
   let worker = null;
   let workerReady = false;
   let workerFailed = false;
-  let kokoroStatus = "Starting studio voice worker...";
+  let readyResolvers = [];
+  let kokoroStatus = "Loading Studio Voice...";
   let pendingRequests = new Map();
   let reqCounter = 1;
 
@@ -35,7 +36,7 @@
       if (tts) return tts;
       if (loading) return loading;
       loading = (async () => {
-        self.postMessage({ type: "status", status: "Loading Kokoro-82M in background..." });
+        self.postMessage({ type: "status", status: "Warming Studio Voice..." });
         const mod = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
         const KokoroTTS = mod.KokoroTTS;
         tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
@@ -43,7 +44,7 @@
           device: "wasm",
           progress_callback: (info) => {
             if (info && info.status === "progress" && typeof info.progress === "number") {
-              self.postMessage({ type: "status", status: "Caching voice " + Math.round(info.progress) + "%" });
+              self.postMessage({ type: "status", status: "Caching Studio Voice " + Math.round(info.progress) + "%" });
             }
           }
         });
@@ -77,6 +78,14 @@
     };
   `;
 
+  function markWorkerReady(isOk) {
+    workerReady = isOk;
+    workerFailed = !isOk;
+    const resolvers = readyResolvers.slice();
+    readyResolvers = [];
+    resolvers.forEach((fn) => fn(isOk));
+  }
+
   function initWorker(onStatus) {
     if (worker || workerFailed) return;
     try {
@@ -90,12 +99,12 @@
           kokoroStatus = msg.status;
           if (typeof onStatus === "function") onStatus(kokoroStatus);
         } else if (msg.type === "ready") {
-          workerReady = true;
-          kokoroStatus = "Offline Neural Ready (Background Thread)";
+          kokoroStatus = "Studio Voice Ready";
+          markWorkerReady(true);
           if (typeof onStatus === "function") onStatus(kokoroStatus);
         } else if (msg.type === "error") {
-          workerFailed = true;
           kokoroStatus = "Device Voice";
+          markWorkerReady(false);
           if (typeof onStatus === "function") onStatus(kokoroStatus);
         } else if (msg.type === "audio") {
           const cb = pendingRequests.get(msg.id);
@@ -113,15 +122,28 @@
       };
 
       worker.onerror = () => {
-        workerFailed = true;
         kokoroStatus = "Device Voice";
+        markWorkerReady(false);
       };
 
       worker.postMessage({ type: "init" });
     } catch (_) {
-      workerFailed = true;
       kokoroStatus = "Device Voice";
+      markWorkerReady(false);
     }
+  }
+
+  function waitForWorker(maxWaitMs) {
+    if (workerReady) return Promise.resolve(true);
+    if (workerFailed) return Promise.resolve(false);
+    initWorker();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(workerReady), maxWaitMs);
+      readyResolvers.push((ok) => {
+        clearTimeout(timer);
+        resolve(ok);
+      });
+    });
   }
 
   function synthesizeInWorker(sentence, voiceId, timeoutMs) {
@@ -347,68 +369,70 @@
     const pref = opts.voice || getSelectedVoiceId();
     const useKokoro = pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_");
 
-    if (useKokoro && !worker && !workerFailed) {
-      initWorker(opts.onStatus);
-    }
+    if (useKokoro && !workerFailed) {
+      // Wait up to 8s in background worker for cached Kokoro model so we get the studio voice instead of robotic fallback
+      const ready = await waitForWorker(8000);
+      if (seq !== speakSeq) return false;
 
-    if (useKokoro && workerReady && !workerFailed) {
-      try {
-        const sentences = splitSentences(cleaned);
-        for (let i = 0; i < sentences.length; i++) {
-          if (seq !== speakSeq) return false;
+      if (ready) {
+        try {
+          const sentences = splitSentences(cleaned);
+          for (let i = 0; i < sentences.length; i++) {
+            if (seq !== speakSeq) return false;
 
-          const blob = await synthesizeInWorker(sentences[i], pref, 12000);
-          if (seq !== speakSeq) return false;
+            const blob = await synthesizeInWorker(sentences[i], pref, 12000);
+            if (seq !== speakSeq) return false;
 
-          const url = URL.createObjectURL(blob);
+            const url = URL.createObjectURL(blob);
 
-          await new Promise((resolve) => {
-            if (seq !== speakSeq) {
-              URL.revokeObjectURL(url);
-              resolve();
-              return;
-            }
-            stopAudioOnly();
-            currentAudioUrl = url;
-            const el = new Audio(url);
-            currentAudio = el;
+            await new Promise((resolve) => {
+              if (seq !== speakSeq) {
+                URL.revokeObjectURL(url);
+                resolve();
+                return;
+              }
+              stopAudioOnly();
+              currentAudioUrl = url;
+              const el = new Audio(url);
+              currentAudio = el;
 
-            let settled = false;
-            const done = () => {
-              if (settled) return;
-              settled = true;
-              URL.revokeObjectURL(url);
-              if (currentAudioUrl === url) currentAudioUrl = null;
-              resolve();
-            };
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                URL.revokeObjectURL(url);
+                if (currentAudioUrl === url) currentAudioUrl = null;
+                resolve();
+              };
 
-            const guard = setTimeout(done, 15000);
+              const guard = setTimeout(done, 15000);
 
-            el.onplay = () => {
-              isSpeakingFlag = true;
-              if (i === 0 && opts && typeof opts.onStart === "function") opts.onStart();
-            };
-            el.onended = () => {
-              clearTimeout(guard);
-              done();
-            };
-            el.onerror = () => {
-              clearTimeout(guard);
-              done();
-            };
-            el.play().catch(() => {
-              clearTimeout(guard);
-              done();
+              el.onplay = () => {
+                isSpeakingFlag = true;
+                if (i === 0 && opts && typeof opts.onStart === "function") opts.onStart();
+              };
+              el.onended = () => {
+                clearTimeout(guard);
+                done();
+              };
+              el.onerror = () => {
+                clearTimeout(guard);
+                done();
+              };
+              el.play().catch(() => {
+                clearTimeout(guard);
+                done();
+              });
             });
-          });
-        }
+          }
 
-        if (seq === speakSeq) {
-          isSpeakingFlag = false;
-          if (opts && typeof opts.onEnd === "function") opts.onEnd();
-        }
-        return true;
-      } catch (_) {}
+          if (seq === speakSeq) {
+            isSpeakingFlag = false;
+            if (opts && typeof opts.onEnd === "function") opts.onEnd();
+          }
+          return true;
+        } catch (_) {}
+      }
     }
 
     return speakSystemFallback(cleaned, pref, seq, opts);
@@ -438,12 +462,8 @@
     return sys ? sys.name : "Device Default";
   }
 
-  setTimeout(() => {
-    const pref = getSelectedVoiceId();
-    if (pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_")) {
-      initWorker();
-    }
-  }, 1000);
+  // Start initializing background worker immediately on script load
+  initWorker();
 
   window.CoachVoice = {
     speak,
