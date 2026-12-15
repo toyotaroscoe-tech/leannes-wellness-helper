@@ -1,5 +1,5 @@
-// sw.js — v23 Offline Cache (App Shell + 5 Coach Videos + Kokoro-82M Neural Voice Model)
-const CACHE_NAME = "wellness-coach-offline-v23";
+// sw.js — v24 Final Offline Cache (App Shell + 5 Coach Videos + Kokoro-82M Neural Voice Model)
+const CACHE_NAME = "wellness-coach-offline-v24";
 const KOKORO_CACHE = "kokoro-voice-model-v12";
 
 const CORE_ASSETS = [
