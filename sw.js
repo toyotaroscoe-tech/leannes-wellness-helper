@@ -1,5 +1,5 @@
-/* sw.js - Offline-First Service Worker (v12: Videos + Kokoro-82M Neural Voice Cache) */
-const CACHE_NAME = "wellness-coach-offline-v12";
+/* sw.js - Offline-First Service Worker (v19: Videos + Kokoro-82M Neural Voice Cache) */
+const CACHE_NAME = "wellness-coach-offline-v19";
 const MODEL_CACHE_NAME = "kokoro-voice-model-v12";
 
 const APP_SHELL = [
@@ -97,7 +97,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for Kokoro-82M ONNX weights & WASM runtime so neural voice works 100% offline
   if (isKokoroOrCdnAsset(req.url)) {
     event.respondWith(
       caches.open(MODEL_CACHE_NAME).then(async (cache) => {

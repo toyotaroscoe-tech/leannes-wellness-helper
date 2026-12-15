@@ -1,4 +1,4 @@
-/* coach.js - Wellness Coach Engine (v18: Visible Q&A Always Injected + Kokoro-First Voice + Exact Sync) */
+/* coach.js - Wellness Coach Engine (v19: Guaranteed Visible Q&A + Clean Stage + Kokoro-82M) */
 (function () {
   "use strict";
 
@@ -203,7 +203,7 @@
 
   function hideLegacyOverlays(stage) {
     Array.from(stage.querySelectorAll("button, span, div, img, video")).forEach((el) => {
-      if (el.dataset.v18Keep === "1" || el.closest("[data-v18-keep='1']")) return;
+      if (el.dataset.v19Keep === "1" || el.closest("[data-v19-keep='1']")) return;
       const t = (el.textContent || "").trim();
       if (
         el.tagName === "IMG" ||
@@ -211,7 +211,8 @@
         t === "Tap to Hear Greeting" ||
         /^\d+s$/.test(t) ||
         t.includes("Tap to hear") ||
-        t.includes("KlingAI")
+        t.includes("KlingAI") ||
+        t.startsWith("LIVE")
       ) {
         el.style.display = "none";
       }
@@ -220,14 +221,14 @@
 
   function applyFraming(framing) {
     state.framing = framing;
-    const stage = document.getElementById("v18-coach-stage");
+    const stage = document.getElementById("v19-coach-stage");
     if (stage) {
       if (state.tvMode) {
-        stage.style.height = "56vh";
+        stage.style.height = "54vh";
       } else if (framing === "full") {
-        stage.style.height = "410px";
+        stage.style.height = "400px";
       } else {
-        stage.style.height = "260px";
+        stage.style.height = "255px";
       }
     }
 
@@ -248,8 +249,8 @@
       }
     });
 
-    document.querySelectorAll("[data-v18-frame]").forEach((btn) => {
-      const active = btn.dataset.v18Frame === framing;
+    document.querySelectorAll("[data-v19-frame]").forEach((btn) => {
+      const active = btn.dataset.v19Frame === framing;
       btn.style.background = active ? "#f97316" : "rgba(255,255,255,0.92)";
       btn.style.color = active ? "#ffffff" : "#1f2937";
     });
@@ -280,49 +281,37 @@
   }
 
   function buildVideoStage(stage) {
-    if (document.getElementById("v18-video-layer")) return;
+    if (document.getElementById("v19-video-layer")) return;
 
-    stage.id = "v18-coach-stage";
+    stage.id = "v19-coach-stage";
     stage.style.position = "relative";
     stage.style.overflow = "hidden";
     stage.style.borderRadius = "14px";
     stage.style.background = "#182026";
     stage.style.transition = "height 0.25s ease";
 
-    Array.from(stage.querySelectorAll("div, span")).forEach((el) => {
-      const t = (el.textContent || "").trim();
-      if (t.includes("LIVE") || t.includes("Coach Ready")) {
-        el.dataset.v18Keep = "1";
-        el.style.zIndex = "8";
-        el.style.maxWidth = "44%";
-        el.style.overflow = "hidden";
-        el.style.textOverflow = "ellipsis";
-        el.style.whiteSpace = "nowrap";
-      }
-    });
-
     Array.from(stage.querySelectorAll("button")).forEach((btn) => {
       const label = (btn.textContent || "").trim();
       if (label === "Jacket" || label === "Close-Up" || label === "Full Body") {
-        btn.dataset.v18Keep = "1";
+        btn.dataset.v19Keep = "1";
         if (btn.parentElement) {
           btn.parentElement.style.zIndex = "8";
-          btn.parentElement.dataset.v18Keep = "1";
+          btn.parentElement.dataset.v19Keep = "1";
         }
         if (label === "Jacket") {
-          btn.dataset.v18Frame = "jacket";
+          btn.dataset.v19Frame = "jacket";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("jacket");
           };
         } else if (label === "Close-Up") {
-          btn.dataset.v18Frame = "closeup";
+          btn.dataset.v19Frame = "closeup";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("closeup");
           };
         } else if (label === "Full Body") {
-          btn.dataset.v18Frame = "full";
+          btn.dataset.v19Frame = "full";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("full");
@@ -334,8 +323,8 @@
     hideLegacyOverlays(stage);
 
     const layer = document.createElement("div");
-    layer.id = "v18-video-layer";
-    layer.dataset.v18Keep = "1";
+    layer.id = "v19-video-layer";
+    layer.dataset.v19Keep = "1";
     layer.style.cssText =
       "position:absolute;inset:0;z-index:2;pointer-events:none;background:#182026;";
 
@@ -356,9 +345,17 @@
 
     stage.appendChild(layer);
 
+    const livePill = document.createElement("div");
+    livePill.id = "v19-live-pill";
+    livePill.dataset.v19Keep = "1";
+    livePill.style.cssText =
+      "position:absolute;top:12px;left:12px;z-index:8;background:rgba(15,23,42,0.84);color:#4ade80;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;";
+    livePill.textContent = "● LIVE • Coach Ready";
+    stage.appendChild(livePill);
+
     const badge = document.createElement("div");
-    badge.id = "v18-step-badge";
-    badge.dataset.v18Keep = "1";
+    badge.id = "v19-step-badge";
+    badge.dataset.v19Keep = "1";
     badge.style.cssText =
       "position:absolute;top:12px;right:12px;z-index:8;background:rgba(15,23,42,0.88);color:#fff;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
     stage.appendChild(badge);
@@ -368,7 +365,7 @@
   }
 
   function updateBadge() {
-    const badge = document.getElementById("v18-step-badge");
+    const badge = document.getElementById("v19-step-badge");
     if (!badge) return;
     if (!state.routine) {
       badge.style.display = "none";
@@ -412,7 +409,6 @@
     updateBadge();
     showReply(step.cue);
 
-    // Show the exact exercise video immediately for this step and speak the instruction once
     speakClip(step.cue, step.clip, step.clip);
 
     if (state.timerId) clearInterval(state.timerId);
@@ -557,7 +553,7 @@
   }
 
   function refreshStatusLine() {
-    const statusEl = document.getElementById("v18-reply-status");
+    const statusEl = document.getElementById("v19-reply-status");
     if (!statusEl) return;
     const voiceLabel = window.CoachVoice
       ? window.CoachVoice.getActiveVoiceLabel()
@@ -568,9 +564,9 @@
 
   function showReply(text, source) {
     state.lastReply = text;
-    const box = document.getElementById("v18-reply-box");
-    const body = document.getElementById("v18-reply-text");
-    const statusEl = document.getElementById("v18-reply-status");
+    const box = document.getElementById("v19-reply-box");
+    const body = document.getElementById("v19-reply-text");
+    const statusEl = document.getElementById("v19-reply-status");
     if (!box || !body) return;
 
     body.textContent = text;
@@ -604,8 +600,8 @@
     const selected = window.CoachVoice.getSelectedVoiceId();
 
     selects.forEach((sel) => {
-      if (sel.dataset.v18Populated === "1") return;
-      sel.dataset.v18Populated = "1";
+      if (sel.dataset.v19Populated === "1") return;
+      sel.dataset.v19Populated = "1";
       sel.innerHTML = "";
       voices.forEach((v) => {
         const opt = document.createElement("option");
@@ -632,14 +628,16 @@
     if (!headings.length) return;
     const headerEl = headings[0];
     const listContainer = headerEl.parentElement;
-    if (!listContainer || document.getElementById("v18-routines-list")) return;
+    if (!listContainer || document.getElementById("v19-routines-list")) return;
 
     Array.from(listContainer.children).forEach((child) => {
-      if (child !== headerEl) child.style.display = "none";
+      if (child !== headerEl && child.id !== "v19-qa-wrapper") {
+        child.style.display = "none";
+      }
     });
 
     const wrap = document.createElement("div");
-    wrap.id = "v18-routines-list";
+    wrap.id = "v19-routines-list";
     wrap.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-top:8px;";
 
     ROUTINES.forEach((r) => {
@@ -670,21 +668,12 @@
   }
 
   function ensureQaAndReplyUi(modal, stage) {
-    if (document.getElementById("v18-qa-wrapper")) return;
-
-    // Hide any broken/partially hidden original input rows so there are no duplicate or invisible inputs
-    Array.from(modal.querySelectorAll("input")).forEach((oldInput) => {
-      if (oldInput.type === "password") return;
-      const row = oldInput.closest("div");
-      if (row && !row.textContent.includes("Voice & AI Key Setup")) {
-        row.style.display = "none";
-      }
-    });
+    if (document.getElementById("v19-qa-wrapper")) return;
 
     const qaWrap = document.createElement("div");
-    qaWrap.id = "v18-qa-wrapper";
+    qaWrap.id = "v19-qa-wrapper";
     qaWrap.style.cssText =
-      "margin:12px 0 10px 0;position:relative;z-index:6;display:block;width:100%;";
+      "margin:12px 0 12px 0;position:relative;z-index:9;display:block;width:100%;box-sizing:border-box;";
 
     const bar = document.createElement("div");
     bar.style.cssText =
@@ -715,16 +704,15 @@
     qaWrap.appendChild(bar);
 
     const replyBox = document.createElement("div");
-    replyBox.id = "v18-reply-box";
+    replyBox.id = "v19-reply-box";
     replyBox.style.cssText =
       "display:block;margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#1e293b;line-height:1.45;";
     replyBox.innerHTML = `
-      <div id="v18-reply-text">Hi Leanne! Ask me a question above or tap Start on any routine below.</div>
-      <div id="v18-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;">Offline Coach • Initializing Studio Voice...</div>
+      <div id="v19-reply-text">Hi Leanne! Ask me a question above or tap Start on any routine below.</div>
+      <div id="v19-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;">Offline Coach • Initializing Studio Voice...</div>
     `;
     qaWrap.appendChild(replyBox);
 
-    // Anchor directly above GUIDED MOVEMENT ROUTINES (or right below the stage)
     const routinesHeader = Array.from(modal.querySelectorAll("*")).find(
       (el) => (el.textContent || "").trim() === "GUIDED MOVEMENT ROUTINES"
     );
@@ -778,7 +766,7 @@
       micBtn.style.display = "none";
     }
 
-    setTimeout(refreshStatusLine, 600);
+    setTimeout(refreshStatusLine, 500);
   }
 
   function wireLayout(modal) {
