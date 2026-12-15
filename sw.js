@@ -1,5 +1,4 @@
-const CACHE_NAME = "wellness-coach-offline-v26";
-const MODEL_CACHE = "kokoro-voice-model-v12";
+const CACHE_NAME = "wellness-coach-offline-v27";
 
 const CORE_ASSETS = [
   "./",
@@ -36,12 +35,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME && key !== MODEL_CACHE) {
-            return caches.delete(key);
-          }
-          return null;
-        })
+        keys.map((key) => (key !== CACHE_NAME ? caches.delete(key) : null))
       )
     ).then(() => self.clients.claim())
   );
@@ -50,9 +44,8 @@ self.addEventListener("activate", (event) => {
 async function handleRangeRequest(request) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request.url, { ignoreSearch: true });
-  if (!cached) {
-    return fetch(request);
-  }
+  if (!cached) return fetch(request);
+
   const rangeHeader = request.headers.get("range");
   if (!rangeHeader) return cached;
 
@@ -92,26 +85,6 @@ self.addEventListener("fetch", (event) => {
 
   if (req.headers.has("range") && url.pathname.endsWith(".mp4")) {
     event.respondWith(handleRangeRequest(req));
-    return;
-  }
-
-  if (
-    url.hostname.includes("huggingface.co") ||
-    url.hostname.includes("cdn.jsdelivr.net") ||
-    url.pathname.endsWith(".onnx") ||
-    url.pathname.endsWith(".wasm")
-  ) {
-    event.respondWith(
-      caches.open(MODEL_CACHE).then(async (cache) => {
-        const hit = await cache.match(req);
-        if (hit) return hit;
-        const fresh = await fetch(req);
-        if (fresh && fresh.ok) {
-          cache.put(req, fresh.clone()).catch(() => {});
-        }
-        return fresh;
-      })
-    );
     return;
   }
 
