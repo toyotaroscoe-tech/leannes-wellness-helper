@@ -1,4 +1,4 @@
-/* coach.js - Wellness Coach Engine (v13: Clean Single-Stage Layout + Kokoro-82M Voice) */
+/* coach.js - Wellness Coach Engine (v14: Instant Audio/Video Sync + Single Clean Stage) */
 (function () {
   "use strict";
 
@@ -163,7 +163,6 @@
       ) {
         const rect = el.getBoundingClientRect();
         if (rect.width > 280 && rect.height > 320 && rect.width <= window.innerWidth * 0.99) {
-          // Prefer the innermost complete modal card (smallest area that still contains header + stage + routines)
           const hasBottom = txt.includes("GUIDED MOVEMENT ROUTINES") || txt.includes("Voice & AI Key Setup");
           const score = (hasBottom ? 10000000 : 0) - rect.width * rect.height;
           if (score > bestScore) {
@@ -177,7 +176,6 @@
   }
 
   function findStage(modal) {
-    // Pick the innermost container holding the 3 framing buttons (Jacket / Close-Up / Full Body)
     const buttons = Array.from(modal.querySelectorAll("button")).filter((b) => {
       const t = (b.textContent || "").trim();
       return t === "Jacket" || t === "Close-Up" || t === "Full Body";
@@ -205,24 +203,24 @@
 
   function hideLegacyOverlays(stage) {
     Array.from(stage.querySelectorAll("button, span, div, img, video")).forEach((el) => {
-      if (el.dataset.v13Keep === "1" || el.closest("[data-v13-keep='1']")) return;
+      if (el.dataset.v14Keep === "1" || el.closest("[data-v14-keep='1']")) return;
       const t = (el.textContent || "").trim();
       if (
         el.tagName === "IMG" ||
         el.tagName === "VIDEO" ||
         t === "Tap to Hear Greeting" ||
         /^\d+s$/.test(t) ||
-        t.includes("Tap to hear")
+        t.includes("Tap to hear") ||
+        t.includes("KlingAI")
       ) {
-        el.style.opacity = "0";
-        el.style.pointerEvents = "none";
+        el.style.display = "none";
       }
     });
   }
 
   function applyFraming(framing) {
     state.framing = framing;
-    const stage = document.getElementById("v13-coach-stage");
+    const stage = document.getElementById("v14-coach-stage");
     if (stage) {
       if (state.tvMode) {
         stage.style.height = "62vh";
@@ -250,8 +248,8 @@
       }
     });
 
-    document.querySelectorAll("[data-v13-frame]").forEach((btn) => {
-      const active = btn.dataset.v13Frame === framing;
+    document.querySelectorAll("[data-v14-frame]").forEach((btn) => {
+      const active = btn.dataset.v14Frame === framing;
       btn.style.background = active ? "#f97316" : "rgba(255,255,255,0.92)";
       btn.style.color = active ? "#ffffff" : "#1f2937";
     });
@@ -270,58 +268,61 @@
             vid.currentTime = 0;
           } catch (_) {}
         }
-        if (vid.paused) {
-          vid.play().catch(() => {});
-        }
+        vid.play().catch(() => {});
       } else {
         vid.style.opacity = "0";
         vid.style.zIndex = "2";
+        try {
+          vid.pause();
+        } catch (_) {}
       }
     });
   }
 
   function buildVideoStage(stage) {
-    if (document.getElementById("v13-video-layer")) return;
+    if (document.getElementById("v14-video-layer")) return;
 
-    stage.id = "v13-coach-stage";
+    stage.id = "v14-coach-stage";
     stage.style.position = "relative";
     stage.style.overflow = "hidden";
     stage.style.borderRadius = "14px";
     stage.style.background = "#182026";
     stage.style.transition = "height 0.25s ease";
 
-    // Mark status pills (like LIVE • Coach Ready) so they stay visible above the video
     Array.from(stage.querySelectorAll("div, span")).forEach((el) => {
       const t = (el.textContent || "").trim();
       if (t.includes("LIVE") || t.includes("Coach Ready")) {
-        el.dataset.v13Keep = "1";
+        el.dataset.v14Keep = "1";
         el.style.zIndex = "8";
+        el.style.maxWidth = "52%";
+        el.style.overflow = "hidden";
+        el.style.textOverflow = "ellipsis";
+        el.style.whiteSpace = "nowrap";
       }
     });
 
-    // Wire framing buttons first and mark them protected
     Array.from(stage.querySelectorAll("button")).forEach((btn) => {
       const label = (btn.textContent || "").trim();
       if (label === "Jacket" || label === "Close-Up" || label === "Full Body") {
-        btn.dataset.v13Keep = "1";
+        btn.dataset.v14Keep = "1";
         if (btn.parentElement) {
           btn.parentElement.style.zIndex = "8";
-          btn.parentElement.dataset.v13Keep = "1";
+          btn.parentElement.dataset.v14Keep = "1";
         }
         if (label === "Jacket") {
-          btn.dataset.v13Frame = "jacket";
+          btn.dataset.v14Frame = "jacket";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("jacket");
           };
         } else if (label === "Close-Up") {
-          btn.dataset.v13Frame = "closeup";
+          btn.dataset.v14Frame = "closeup";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("closeup");
           };
         } else if (label === "Full Body") {
-          btn.dataset.v13Frame = "full";
+          btn.dataset.v14Frame = "full";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("full");
@@ -333,8 +334,8 @@
     hideLegacyOverlays(stage);
 
     const layer = document.createElement("div");
-    layer.id = "v13-video-layer";
-    layer.dataset.v13Keep = "1";
+    layer.id = "v14-video-layer";
+    layer.dataset.v14Keep = "1";
     layer.style.cssText =
       "position:absolute;inset:0;z-index:2;pointer-events:none;background:#182026;";
 
@@ -348,7 +349,7 @@
       v.setAttribute("muted", "");
       v.setAttribute("playsinline", "");
       v.style.cssText =
-        "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%;opacity:0;transition:opacity 0.22s ease;";
+        "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%;opacity:0;transition:opacity 0.2s ease;";
       layer.appendChild(v);
       state.videos[key] = v;
     });
@@ -356,10 +357,10 @@
     stage.appendChild(layer);
 
     const badge = document.createElement("div");
-    badge.id = "v13-step-badge";
-    badge.dataset.v13Keep = "1";
+    badge.id = "v14-step-badge";
+    badge.dataset.v14Keep = "1";
     badge.style.cssText =
-      "position:absolute;top:12px;right:12px;z-index:8;background:rgba(15,23,42,0.86);color:#fff;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
+      "position:absolute;top:12px;right:12px;z-index:8;background:rgba(15,23,42,0.88);color:#fff;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
     stage.appendChild(badge);
 
     applyFraming("jacket");
@@ -367,7 +368,7 @@
   }
 
   function updateBadge() {
-    const badge = document.getElementById("v13-step-badge");
+    const badge = document.getElementById("v14-step-badge");
     if (!badge) return;
     if (!state.routine) {
       badge.style.display = "none";
@@ -403,7 +404,7 @@
       if (window.CoachVoice) window.CoachVoice.playChime("done");
       const doneMsg = `Wonderful job finishing ${finishedTitle}! Take a sip of water and enjoy how good you feel.`;
       showReply(doneMsg);
-      speakWithMouth(doneMsg, "idle");
+      speakClip(doneMsg, "talk", "idle");
       return;
     }
 
@@ -411,7 +412,8 @@
     updateBadge();
     showReply(step.cue);
 
-    speakWithMouth(step.cue, step.clip);
+    // Immediately show the exact exercise movement clip for this step (no delayed lip-flap while exercising)
+    speakClip(step.cue, step.clip, step.clip);
 
     if (state.timerId) clearInterval(state.timerId);
     state.timerId = setInterval(() => {
@@ -436,17 +438,29 @@
     runRoutineStep();
   }
 
-  function speakWithMouth(text, followUpClip) {
+  function speakClip(text, activeClip, afterClip) {
+    // Switch video immediately on user click/step start so movement never stalls waiting for TTS synthesis
+    switchClip(activeClip || "talk", true);
+
     if (!window.CoachVoice) {
-      switchClip(followUpClip || "idle", true);
+      if (afterClip && afterClip !== activeClip) {
+        switchClip(afterClip, true);
+      }
       return;
     }
+
     window.CoachVoice.speak(text, {
       onStart: () => {
-        switchClip("talk", true);
+        if (activeClip === "talk") {
+          switchClip("talk", false);
+        }
+        refreshStatusLine();
       },
       onEnd: () => {
-        switchClip(followUpClip || "idle", true);
+        if (afterClip && afterClip !== activeClip) {
+          switchClip(afterClip, true);
+        }
+        refreshStatusLine();
       },
       onStatus: () => {
         refreshStatusLine();
@@ -544,7 +558,7 @@
   }
 
   function refreshStatusLine() {
-    const statusEl = document.getElementById("v13-reply-status");
+    const statusEl = document.getElementById("v14-reply-status");
     if (!statusEl) return;
     const voiceLabel = window.CoachVoice
       ? window.CoachVoice.getActiveVoiceLabel()
@@ -555,9 +569,9 @@
 
   function showReply(text, source) {
     state.lastReply = text;
-    const box = document.getElementById("v13-reply-box");
-    const body = document.getElementById("v13-reply-text");
-    const statusEl = document.getElementById("v13-reply-status");
+    const box = document.getElementById("v14-reply-box");
+    const body = document.getElementById("v14-reply-text");
+    const statusEl = document.getElementById("v14-reply-status");
     if (!box || !body) return;
 
     body.textContent = text;
@@ -578,7 +592,9 @@
     const { text, source } = await generateReply(msg);
     state.history.push({ role: "coach", text });
     showReply(text, source);
-    speakWithMouth(text, state.routine ? state.routine.steps[state.stepIndex]?.clip : "idle");
+
+    const idleOrRoutineClip = state.routine ? state.routine.steps[state.stepIndex]?.clip : "idle";
+    speakClip(text, "talk", idleOrRoutineClip);
   }
 
   function populateVoiceDropdown(modal) {
@@ -589,8 +605,8 @@
     const selected = window.CoachVoice.getSelectedVoiceId();
 
     selects.forEach((sel) => {
-      if (sel.dataset.v13Populated === "1") return;
-      sel.dataset.v13Populated = "1";
+      if (sel.dataset.v14Populated === "1") return;
+      sel.dataset.v14Populated = "1";
       sel.innerHTML = "";
       voices.forEach((v) => {
         const opt = document.createElement("option");
@@ -617,14 +633,14 @@
     if (!headings.length) return;
     const headerEl = headings[0];
     const listContainer = headerEl.parentElement;
-    if (!listContainer || document.getElementById("v13-routines-list")) return;
+    if (!listContainer || document.getElementById("v14-routines-list")) return;
 
     Array.from(listContainer.children).forEach((child) => {
       if (child !== headerEl) child.style.display = "none";
     });
 
     const wrap = document.createElement("div");
-    wrap.id = "v13-routines-list";
+    wrap.id = "v14-routines-list";
     wrap.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-top:8px;";
 
     ROUTINES.forEach((r) => {
@@ -682,15 +698,15 @@
       (b) => (b.textContent || "").trim() === "Send"
     );
 
-    if (input && sendBtn && !document.getElementById("v13-reply-box")) {
+    if (input && sendBtn && !document.getElementById("v14-reply-box")) {
       const row = sendBtn.parentElement;
       const replyBox = document.createElement("div");
-      replyBox.id = "v13-reply-box";
+      replyBox.id = "v14-reply-box";
       replyBox.style.cssText =
         "display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#1e293b;line-height:1.45;";
       replyBox.innerHTML = `
-        <div id="v13-reply-text"></div>
-        <div id="v13-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;"></div>
+        <div id="v14-reply-text"></div>
+        <div id="v14-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;"></div>
       `;
       if (row && row.parentElement) {
         row.parentElement.insertBefore(replyBox, row.nextSibling);

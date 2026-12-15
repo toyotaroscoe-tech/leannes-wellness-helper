@@ -1,4 +1,4 @@
-/* voice.js - Unified Kokoro-82M Neural Voice Engine (af_heart / af_bella) + Seamless Fallback */
+/* voice.js - Unified Kokoro-82M Neural Voice Engine (v14: Instant Fallback + Clean Console) */
 (function () {
   "use strict";
 
@@ -8,7 +8,7 @@
   let kokoroTTS = null;
   let kokoroLoading = null;
   let kokoroFailed = false;
-  let kokoroStatus = "Not initialized";
+  let kokoroStatus = "Warming up studio voice...";
 
   let currentAudio = null;
   let currentAudioUrl = null;
@@ -144,32 +144,31 @@
 
     kokoroLoading = (async () => {
       try {
-        kokoroStatus = "Downloading Kokoro-82M voice model (~80 MB)...";
+        kokoroStatus = "Loading Kokoro-82M voice...";
         if (typeof onProgress === "function") onProgress(kokoroStatus);
 
         const mod = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
         const KokoroTTS = mod.KokoroTTS;
-        if (!KokoroTTS) throw new Error("KokoroTTS export not found");
+        if (!KokoroTTS) throw new Error("KokoroTTS missing");
 
-        const modelId = "onnx-community/Kokoro-82M-v1.0-ONNX";
-        const tts = await KokoroTTS.from_pretrained(modelId, {
+        const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
           dtype: "q8",
           device: "wasm",
           progress_callback: (info) => {
             if (info && info.status === "progress" && typeof info.progress === "number") {
-              kokoroStatus = `Caching Kokoro voice: ${Math.round(info.progress)}%`;
+              kokoroStatus = `Caching voice ${Math.round(info.progress)}%`;
               if (typeof onProgress === "function") onProgress(kokoroStatus);
             }
           }
         });
 
         kokoroTTS = tts;
-        kokoroStatus = "Kokoro-82M Studio Voice Ready (100% Offline)";
+        kokoroStatus = "Offline Neural Ready";
         if (typeof onProgress === "function") onProgress(kokoroStatus);
         return tts;
-      } catch (err) {
+      } catch (_) {
         kokoroFailed = true;
-        kokoroStatus = "Using Device Fallback Voice";
+        kokoroStatus = "Device Voice";
         if (typeof onProgress === "function") onProgress(kokoroStatus);
         return null;
       } finally {
@@ -262,63 +261,57 @@
     const pref = opts.voice || getSelectedVoiceId();
     const useKokoro = pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_");
 
-    if (useKokoro) {
-      const tts = await ensureKokoroReady(opts.onStatus);
-      if (seq !== speakSeq) return false;
+    // Start warming Kokoro in background if not yet cached, but don't block speech for 10+ seconds on first click
+    if (useKokoro && !kokoroTTS && !kokoroFailed) {
+      ensureKokoroReady(opts.onStatus).catch(() => {});
+    }
 
-      if (tts) {
-        try {
-          const kokoroVoice = pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_")
-            ? pref
-            : DEFAULT_KOKORO_VOICE;
+    if (useKokoro && kokoroTTS) {
+      try {
+        const sentences = splitSentences(cleaned);
+        for (let i = 0; i < sentences.length; i++) {
+          if (seq !== speakSeq) return false;
+          const audio = await kokoroTTS.generate(sentences[i], { voice: pref });
+          if (seq !== speakSeq) return false;
 
-          const sentences = splitSentences(cleaned);
-          for (let i = 0; i < sentences.length; i++) {
-            if (seq !== speakSeq) return false;
-            const audio = await tts.generate(sentences[i], { voice: kokoroVoice });
-            if (seq !== speakSeq) return false;
+          const blob = audio.toBlob();
+          const url = URL.createObjectURL(blob);
 
-            const blob = audio.toBlob();
-            const url = URL.createObjectURL(blob);
+          await new Promise((resolve) => {
+            if (seq !== speakSeq) {
+              URL.revokeObjectURL(url);
+              resolve();
+              return;
+            }
+            stopAudioOnly();
+            currentAudioUrl = url;
+            const el = new Audio(url);
+            currentAudio = el;
 
-            await new Promise((resolve) => {
-              if (seq !== speakSeq) {
-                URL.revokeObjectURL(url);
-                resolve();
-                return;
-              }
-              stopAudioOnly();
-              currentAudioUrl = url;
-              const el = new Audio(url);
-              currentAudio = el;
-
-              el.onplay = () => {
-                isSpeakingFlag = true;
-                if (i === 0 && opts && typeof opts.onStart === "function") opts.onStart();
-              };
-              el.onended = () => {
-                URL.revokeObjectURL(url);
-                if (currentAudioUrl === url) currentAudioUrl = null;
-                resolve();
-              };
-              el.onerror = () => {
-                URL.revokeObjectURL(url);
-                if (currentAudioUrl === url) currentAudioUrl = null;
-                resolve();
-              };
-              el.play().catch(() => resolve());
-            });
-          }
-
-          if (seq === speakSeq) {
-            isSpeakingFlag = false;
-            if (opts && typeof opts.onEnd === "function") opts.onEnd();
-          }
-          return true;
-        } catch (_) {
-          // Fall through cleanly to system voice if WASM generation throws
+            el.onplay = () => {
+              isSpeakingFlag = true;
+              if (i === 0 && opts && typeof opts.onStart === "function") opts.onStart();
+            };
+            el.onended = () => {
+              URL.revokeObjectURL(url);
+              if (currentAudioUrl === url) currentAudioUrl = null;
+              resolve();
+            };
+            el.onerror = () => {
+              URL.revokeObjectURL(url);
+              if (currentAudioUrl === url) currentAudioUrl = null;
+              resolve();
+            };
+            el.play().catch(() => resolve());
+          });
         }
-      }
+
+        if (seq === speakSeq) {
+          isSpeakingFlag = false;
+          if (opts && typeof opts.onEnd === "function") opts.onEnd();
+        }
+        return true;
+      } catch (_) {}
     }
 
     return speakSystemFallback(cleaned, pref, seq, opts);
@@ -342,19 +335,18 @@
     const pref = getSelectedVoiceId();
     const k = KOKORO_VOICES.find((v) => v.id === pref);
     if (k) {
-      return kokoroTTS ? `${k.label} (Offline Neural)` : `${k.label} (${kokoroStatus})`;
+      return `${k.label} (${kokoroStatus})`;
     }
     const sys = pickSystemVoice(pref);
     return sys ? sys.name : "Device Default";
   }
 
-  // Warm Kokoro-82M quietly in the background shortly after page load
   setTimeout(() => {
     const pref = getSelectedVoiceId();
     if (pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_")) {
       ensureKokoroReady().catch(() => {});
     }
-  }, 1800);
+  }, 1200);
 
   window.CoachVoice = {
     speak,
