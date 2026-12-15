@@ -1,4 +1,4 @@
-/* voice.js - Unified Kokoro-82M Neural Voice Engine (v14: Instant Fallback + Clean Console) */
+/* voice.js - Unified Kokoro-82M Neural Voice Engine (v15: Non-Blocking WASM + Guaranteed Audio) */
 (function () {
   "use strict";
 
@@ -8,6 +8,7 @@
   let kokoroTTS = null;
   let kokoroLoading = null;
   let kokoroFailed = false;
+  let kokoroGenerating = false;
   let kokoroStatus = "Warming up studio voice...";
 
   let currentAudio = null;
@@ -251,6 +252,15 @@
     });
   }
 
+  async function generateWithTimeout(tts, sentence, voiceId, timeoutMs) {
+    return Promise.race([
+      tts.generate(sentence, { voice: voiceId }),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Kokoro timeout")), timeoutMs)
+      )
+    ]);
+  }
+
   async function speak(text, opts = {}) {
     const cleaned = cleanText(text);
     if (!cleaned) return false;
@@ -261,17 +271,22 @@
     const pref = opts.voice || getSelectedVoiceId();
     const useKokoro = pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_");
 
-    // Start warming Kokoro in background if not yet cached, but don't block speech for 10+ seconds on first click
     if (useKokoro && !kokoroTTS && !kokoroFailed) {
       ensureKokoroReady(opts.onStatus).catch(() => {});
     }
 
-    if (useKokoro && kokoroTTS) {
+    if (useKokoro && kokoroTTS && !kokoroGenerating) {
+      kokoroGenerating = true;
       try {
+        // Yield 2 frames first so button press & video playback start immediately without UI freeze
+        await new Promise((r) => setTimeout(r, 40));
+        if (seq !== speakSeq) return false;
+
         const sentences = splitSentences(cleaned);
         for (let i = 0; i < sentences.length; i++) {
           if (seq !== speakSeq) return false;
-          const audio = await kokoroTTS.generate(sentences[i], { voice: pref });
+
+          const audio = await generateWithTimeout(kokoroTTS, sentences[i], pref, 7000);
           if (seq !== speakSeq) return false;
 
           const blob = audio.toBlob();
@@ -288,21 +303,34 @@
             const el = new Audio(url);
             currentAudio = el;
 
+            let settled = false;
+            const done = () => {
+              if (settled) return;
+              settled = true;
+              URL.revokeObjectURL(url);
+              if (currentAudioUrl === url) currentAudioUrl = null;
+              resolve();
+            };
+
+            // Safety guard in case an audio element stalls onended
+            const guard = setTimeout(done, 15000);
+
             el.onplay = () => {
               isSpeakingFlag = true;
               if (i === 0 && opts && typeof opts.onStart === "function") opts.onStart();
             };
             el.onended = () => {
-              URL.revokeObjectURL(url);
-              if (currentAudioUrl === url) currentAudioUrl = null;
-              resolve();
+              clearTimeout(guard);
+              done();
             };
             el.onerror = () => {
-              URL.revokeObjectURL(url);
-              if (currentAudioUrl === url) currentAudioUrl = null;
-              resolve();
+              clearTimeout(guard);
+              done();
             };
-            el.play().catch(() => resolve());
+            el.play().catch(() => {
+              clearTimeout(guard);
+              done();
+            });
           });
         }
 
@@ -311,7 +339,11 @@
           if (opts && typeof opts.onEnd === "function") opts.onEnd();
         }
         return true;
-      } catch (_) {}
+      } catch (_) {
+        // Fall back smoothly to system voice if Kokoro times out or stalls
+      } finally {
+        kokoroGenerating = false;
+      }
     }
 
     return speakSystemFallback(cleaned, pref, seq, opts);
@@ -346,7 +378,7 @@
     if (pref.startsWith("af_") || pref.startsWith("bf_") || pref.startsWith("am_")) {
       ensureKokoroReady().catch(() => {});
     }
-  }, 1200);
+  }, 1500);
 
   window.CoachVoice = {
     speak,
