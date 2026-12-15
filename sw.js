@@ -1,4 +1,4 @@
-const CACHE_NAME = "wellness-coach-offline-v25";
+const CACHE_NAME = "wellness-coach-offline-v26";
 const MODEL_CACHE = "kokoro-voice-model-v12";
 
 const CORE_ASSETS = [

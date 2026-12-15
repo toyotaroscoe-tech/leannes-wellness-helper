@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY_MODE = "leanne_coach_voice_mode_v25";
+  const STORAGE_KEY_MODE = "leanne_coach_voice_mode_v26";
   const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
   let currentMode = localStorage.getItem(STORAGE_KEY_MODE) || "auto";
@@ -107,7 +107,7 @@
 
   function patchGlobalSpeechSynthesis() {
     if (!("speechSynthesis" in window) || typeof window.speechSynthesis.speak !== "function") return;
-    if (window.speechSynthesis.__leannePatchedV25) return;
+    if (window.speechSynthesis.__leannePatchedV26) return;
     rawSpeak = window.speechSynthesis.speak.bind(window.speechSynthesis);
 
     window.speechSynthesis.speak = function (utterance) {
@@ -125,7 +125,7 @@
       } catch (_) {}
       return rawSpeak(utterance);
     };
-    window.speechSynthesis.__leannePatchedV25 = true;
+    window.speechSynthesis.__leannePatchedV26 = true;
   }
 
   patchGlobalSpeechSynthesis();
@@ -367,6 +367,7 @@
   async function speak(text, opts = {}) {
     const clean = cleanText(text);
     if (!clean) return;
+    unlockAudio();
     stop();
     const seq = speakSeq;
     const onStart = opts.onStart || null;
@@ -428,6 +429,30 @@
     return currentMode;
   }
 
+  function getVoiceOptions() {
+    return [
+      { value: "auto", id: "auto", label: "Auto Best (Edge Ava / Kokoro Studio / iOS English)" },
+      { value: "kokoro_heart", id: "kokoro_heart", label: "Kokoro Heart (100% Offline Studio Female)" },
+      { value: "kokoro_bella", id: "kokoro_bella", label: "Kokoro Bella (100% Offline Warm Female)" },
+      { value: "device", id: "device", label: "Device English Female (Instant / Zero Lag)" }
+    ];
+  }
+
+  function populateSelects() {
+    const selects = document.querySelectorAll("select");
+    selects.forEach((sel) => {
+      const labelText = ((sel.closest("div")?.textContent || "") + " " + (sel.id || "") + " " + (sel.name || "")).toLowerCase();
+      if (!labelText.includes("voice") && sel.options.length > 0) return;
+      if (sel.options.length === 0 || Array.from(sel.options).every((o) => !o.value)) {
+        const opts = getVoiceOptions();
+        sel.innerHTML = opts
+          .map((o) => `<option value="${o.value}"${o.value === currentMode ? " selected" : ""}>${o.label}</option>`)
+          .join("");
+        sel.onchange = () => setMode(sel.value);
+      }
+    });
+  }
+
   function getActiveVoiceLabel() {
     if (currentMode === "kokoro_bella") {
       return workerReady ? "Kokoro Bella (Offline Studio Ready)" : "Kokoro Bella (Warming Up...)";
@@ -443,6 +468,13 @@
   }
 
   initKokoroWorker();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", populateSelects);
+  } else {
+    populateSelects();
+  }
+  setTimeout(populateSelects, 500);
+  setTimeout(populateSelects, 1500);
 
   window.CoachVoice = {
     speak,
@@ -451,11 +483,8 @@
     getMode,
     unlockAudio,
     getActiveVoiceLabel,
-    getModes: () => [
-      { id: "auto", label: "Auto Best (Edge Ava / Kokoro Studio / iOS English)" },
-      { id: "kokoro_heart", label: "Kokoro Heart (100% Offline Studio Female)" },
-      { id: "kokoro_bella", label: "Kokoro Bella (100% Offline Warm Female)" },
-      { id: "device", label: "Device English Female (Instant / Zero Lag)" }
-    ]
+    getModes: getVoiceOptions,
+    getVoiceOptions: getVoiceOptions,
+    populateSelects
   };
 })();
