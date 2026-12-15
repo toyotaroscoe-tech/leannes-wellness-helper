@@ -1,4 +1,4 @@
-/* coach.js - Wellness Coach Engine (v19: Guaranteed Visible Q&A + Clean Stage + Kokoro-82M) */
+/* coach.js - Wellness Coach Engine (v20: Current Gemini 3.5 Flash-Lite API + Guaranteed Visible Q&A + Exact Sync) */
 (function () {
   "use strict";
 
@@ -9,6 +9,13 @@
     squat: "./coach-squat.mp4",
     breathe: "./coach-breathe.mp4"
   };
+
+  // Current active Gemini API model cascade (replaces deprecated gemini-2.5-flash which returns 404)
+  const GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash-lite"
+  ];
 
   const ROUTINES = [
     {
@@ -203,7 +210,7 @@
 
   function hideLegacyOverlays(stage) {
     Array.from(stage.querySelectorAll("button, span, div, img, video")).forEach((el) => {
-      if (el.dataset.v19Keep === "1" || el.closest("[data-v19-keep='1']")) return;
+      if (el.dataset.v20Keep === "1" || el.closest("[data-v20-keep='1']")) return;
       const t = (el.textContent || "").trim();
       if (
         el.tagName === "IMG" ||
@@ -221,7 +228,7 @@
 
   function applyFraming(framing) {
     state.framing = framing;
-    const stage = document.getElementById("v19-coach-stage");
+    const stage = document.getElementById("v20-coach-stage");
     if (stage) {
       if (state.tvMode) {
         stage.style.height = "54vh";
@@ -249,8 +256,8 @@
       }
     });
 
-    document.querySelectorAll("[data-v19-frame]").forEach((btn) => {
-      const active = btn.dataset.v19Frame === framing;
+    document.querySelectorAll("[data-v20-frame]").forEach((btn) => {
+      const active = btn.dataset.v20Frame === framing;
       btn.style.background = active ? "#f97316" : "rgba(255,255,255,0.92)";
       btn.style.color = active ? "#ffffff" : "#1f2937";
     });
@@ -281,9 +288,9 @@
   }
 
   function buildVideoStage(stage) {
-    if (document.getElementById("v19-video-layer")) return;
+    if (document.getElementById("v20-video-layer")) return;
 
-    stage.id = "v19-coach-stage";
+    stage.id = "v20-coach-stage";
     stage.style.position = "relative";
     stage.style.overflow = "hidden";
     stage.style.borderRadius = "14px";
@@ -293,25 +300,25 @@
     Array.from(stage.querySelectorAll("button")).forEach((btn) => {
       const label = (btn.textContent || "").trim();
       if (label === "Jacket" || label === "Close-Up" || label === "Full Body") {
-        btn.dataset.v19Keep = "1";
+        btn.dataset.v20Keep = "1";
         if (btn.parentElement) {
           btn.parentElement.style.zIndex = "8";
-          btn.parentElement.dataset.v19Keep = "1";
+          btn.parentElement.dataset.v20Keep = "1";
         }
         if (label === "Jacket") {
-          btn.dataset.v19Frame = "jacket";
+          btn.dataset.v20Frame = "jacket";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("jacket");
           };
         } else if (label === "Close-Up") {
-          btn.dataset.v19Frame = "closeup";
+          btn.dataset.v20Frame = "closeup";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("closeup");
           };
         } else if (label === "Full Body") {
-          btn.dataset.v19Frame = "full";
+          btn.dataset.v20Frame = "full";
           btn.onclick = (e) => {
             e.stopPropagation();
             applyFraming("full");
@@ -323,8 +330,8 @@
     hideLegacyOverlays(stage);
 
     const layer = document.createElement("div");
-    layer.id = "v19-video-layer";
-    layer.dataset.v19Keep = "1";
+    layer.id = "v20-video-layer";
+    layer.dataset.v20Keep = "1";
     layer.style.cssText =
       "position:absolute;inset:0;z-index:2;pointer-events:none;background:#182026;";
 
@@ -346,16 +353,16 @@
     stage.appendChild(layer);
 
     const livePill = document.createElement("div");
-    livePill.id = "v19-live-pill";
-    livePill.dataset.v19Keep = "1";
+    livePill.id = "v20-live-pill";
+    livePill.dataset.v20Keep = "1";
     livePill.style.cssText =
       "position:absolute;top:12px;left:12px;z-index:8;background:rgba(15,23,42,0.84);color:#4ade80;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;";
     livePill.textContent = "● LIVE • Coach Ready";
     stage.appendChild(livePill);
 
     const badge = document.createElement("div");
-    badge.id = "v19-step-badge";
-    badge.dataset.v19Keep = "1";
+    badge.id = "v20-step-badge";
+    badge.dataset.v20Keep = "1";
     badge.style.cssText =
       "position:absolute;top:12px;right:12px;z-index:8;background:rgba(15,23,42,0.88);color:#fff;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
     stage.appendChild(badge);
@@ -365,7 +372,7 @@
   }
 
   function updateBadge() {
-    const badge = document.getElementById("v19-step-badge");
+    const badge = document.getElementById("v20-step-badge");
     if (!badge) return;
     if (!state.routine) {
       badge.style.display = "none";
@@ -516,44 +523,42 @@
   async function generateReply(userText) {
     const apiKey = getApiKey();
     if (apiKey && navigator.onLine) {
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: "user",
-                  parts: [
-                    {
-                      text:
-                        "You are Leanne's warm, encouraging personal wellness coach. Keep answers concise (2-3 natural spoken sentences), practical, and supportive. User says: " +
-                        userText
-                    }
-                  ]
-                }
-              ]
-            })
+      const prompt =
+        "You are Leanne's warm, encouraging personal wellness coach. Keep answers concise (2-3 natural spoken sentences), practical, and supportive. User says: " +
+        userText;
+
+      for (const model of GEMINI_MODELS) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text: prompt }] }]
+              })
+            }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const reply =
+              data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (reply) {
+              return { text: reply, source: `Gemini AI (${model})` };
+            }
           }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const reply =
-            data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (reply) {
-            return { text: reply, source: "Gemini AI" };
+          if (res.status === 404) {
+            continue;
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
     }
 
     return { text: buildOfflineReply(userText), source: "Offline Coach" };
   }
 
   function refreshStatusLine() {
-    const statusEl = document.getElementById("v19-reply-status");
+    const statusEl = document.getElementById("v20-reply-status");
     if (!statusEl) return;
     const voiceLabel = window.CoachVoice
       ? window.CoachVoice.getActiveVoiceLabel()
@@ -564,9 +569,9 @@
 
   function showReply(text, source) {
     state.lastReply = text;
-    const box = document.getElementById("v19-reply-box");
-    const body = document.getElementById("v19-reply-text");
-    const statusEl = document.getElementById("v19-reply-status");
+    const box = document.getElementById("v20-reply-box");
+    const body = document.getElementById("v20-reply-text");
+    const statusEl = document.getElementById("v20-reply-status");
     if (!box || !body) return;
 
     body.textContent = text;
@@ -600,8 +605,8 @@
     const selected = window.CoachVoice.getSelectedVoiceId();
 
     selects.forEach((sel) => {
-      if (sel.dataset.v19Populated === "1") return;
-      sel.dataset.v19Populated = "1";
+      if (sel.dataset.v20Populated === "1") return;
+      sel.dataset.v20Populated = "1";
       sel.innerHTML = "";
       voices.forEach((v) => {
         const opt = document.createElement("option");
@@ -628,16 +633,16 @@
     if (!headings.length) return;
     const headerEl = headings[0];
     const listContainer = headerEl.parentElement;
-    if (!listContainer || document.getElementById("v19-routines-list")) return;
+    if (!listContainer || document.getElementById("v20-routines-list")) return;
 
     Array.from(listContainer.children).forEach((child) => {
-      if (child !== headerEl && child.id !== "v19-qa-wrapper") {
+      if (child !== headerEl && child.id !== "v20-qa-wrapper") {
         child.style.display = "none";
       }
     });
 
     const wrap = document.createElement("div");
-    wrap.id = "v19-routines-list";
+    wrap.id = "v20-routines-list";
     wrap.style.cssText = "display:flex;flex-direction:column;gap:10px;margin-top:8px;";
 
     ROUTINES.forEach((r) => {
@@ -668,10 +673,10 @@
   }
 
   function ensureQaAndReplyUi(modal, stage) {
-    if (document.getElementById("v19-qa-wrapper")) return;
+    if (document.getElementById("v20-qa-wrapper")) return;
 
     const qaWrap = document.createElement("div");
-    qaWrap.id = "v19-qa-wrapper";
+    qaWrap.id = "v20-qa-wrapper";
     qaWrap.style.cssText =
       "margin:12px 0 12px 0;position:relative;z-index:9;display:block;width:100%;box-sizing:border-box;";
 
@@ -704,12 +709,12 @@
     qaWrap.appendChild(bar);
 
     const replyBox = document.createElement("div");
-    replyBox.id = "v19-reply-box";
+    replyBox.id = "v20-reply-box";
     replyBox.style.cssText =
       "display:block;margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#1e293b;line-height:1.45;";
     replyBox.innerHTML = `
-      <div id="v19-reply-text">Hi Leanne! Ask me a question above or tap Start on any routine below.</div>
-      <div id="v19-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;">Offline Coach • Initializing Studio Voice...</div>
+      <div id="v20-reply-text">Hi Leanne! Ask me a question above or tap Start on any routine below.</div>
+      <div id="v20-reply-status" style="margin-top:5px;font-size:11px;color:#64748b;">Offline Coach • Studio Voice Ready</div>
     `;
     qaWrap.appendChild(replyBox);
 
