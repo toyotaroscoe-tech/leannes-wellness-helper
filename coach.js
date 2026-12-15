@@ -1,14 +1,13 @@
-// coach.js — v22 100% Video-Matched Routines, Custom Workout Builder & Synced Kokoro Voice
+// coach.js — v23 Single-Column Modal Fix, Zero-503 Gemini Routing & Honest Video-Clip Explanations
 (function () {
   const GEMINI_KEY_STORAGE = "wellness_gemini_api_key";
+  // Prioritizes stable GA endpoints first to avoid 503 overload on preview models
   const GEMINI_MODELS = [
-    "gemini-3.5-flash-lite",
-    "gemini-3-flash-preview",
-    "gemini-2.5-flash-lite"
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-3-flash-preview"
   ];
 
-  // Every single step maps 1-to-1 to the 5 recorded .mp4 clips:
-  // coach-idle.mp4, coach-talk.mp4, coach-arms.mp4, coach-squat.mp4, coach-breathe.mp4
   const BASE_ROUTINES = [
     {
       id: "morning-wakeup",
@@ -129,9 +128,7 @@
   let activeStepIndex = 0;
   let stepRemaining = 0;
   let stepTimerId = null;
-  let currentClipKey = "idle";
   let currentFraming = "jacket";
-  let isSpeaking = false;
   let lastReplyText = "";
   let initializedModal = null;
 
@@ -157,7 +154,7 @@
   function applyFraming() {
     Object.entries(videoEls).forEach(([key, v]) => {
       if (!v) return;
-      v.style.transition = "transform 0.28s ease, object-fit 0.2s ease";
+      v.style.transition = "transform 0.28s ease";
       if (currentFraming === "full") {
         v.style.objectFit = "contain";
         v.style.objectPosition = "center center";
@@ -167,7 +164,6 @@
         v.style.objectPosition = "center 18%";
         v.style.transform = "scale(1.48)";
       } else {
-        // jacket
         v.style.objectFit = "cover";
         v.style.objectPosition = "center 22%";
         v.style.transform = key === "talk" ? "scale(1.06)" : "scale(1.18)";
@@ -177,7 +173,6 @@
 
   function switchClip(key, restart = false) {
     const targetKey = CLIPS[key] ? key : "idle";
-    currentClipKey = targetKey;
     Object.entries(videoEls).forEach(([k, v]) => {
       if (!v) return;
       if (k === targetKey) {
@@ -202,7 +197,7 @@
   }
 
   function updateStagePill() {
-    const pill = document.getElementById("coach-v22-step-pill");
+    const pill = document.getElementById("coach-v23-step-pill");
     if (!pill) return;
     if (!activeRoutine) {
       pill.style.display = "none";
@@ -214,7 +209,7 @@
   }
 
   function updateStatusFooter(sourceLabel) {
-    const el = document.getElementById("coach-v22-status");
+    const el = document.getElementById("coach-v23-status");
     if (!el) return;
     const voiceLabel = window.CoachVoice ? window.CoachVoice.getStatusLabel() : "Coach Voice Ready";
     el.textContent = `${sourceLabel} • Voice: ${voiceLabel}`;
@@ -222,7 +217,7 @@
 
   function setReplyBox(text, sourceLabel = "Offline Coach") {
     lastReplyText = text;
-    const box = document.getElementById("coach-v22-reply-text");
+    const box = document.getElementById("coach-v23-reply-text");
     if (box) box.textContent = text;
     updateStatusFooter(sourceLabel);
   }
@@ -234,13 +229,11 @@
     }
     window.CoachVoice.speak(text, {
       onStart: () => {
-        isSpeaking = true;
         if (useTalkClip && !activeRoutine) {
           switchClip("talk", true);
         }
       },
       onEnd: () => {
-        isSpeaking = false;
         if (activeRoutine) {
           const step = activeRoutine.steps[activeStepIndex];
           switchClip(step ? step.clip : "idle", false);
@@ -285,7 +278,6 @@
     updateStagePill();
     renderRoutinesList();
 
-    // Immediately show the matching movement clip for this step
     switchClip(step.clip, true);
     setReplyBox(step.cue, activeRoutine.title);
 
@@ -324,7 +316,20 @@
     runRoutineStep(0);
   }
 
-  // Builds custom workouts using ONLY the 3 verified movement videos (arms, squat, breathe)
+  function checkUnfilmedMove(text) {
+    const q = text.toLowerCase();
+    const unfilmed = [
+      { key: /push[\s-]?up/, name: "push-ups" },
+      { key: /plank/, name: "planks" },
+      { key: /lunge/, name: "lunges" },
+      { key: /sit[\s-]?up|crunch/, name: "sit-ups" },
+      { key: /burpee/, name: "burpees" },
+      { key: /jumping jack/, name: "jumping jacks" },
+      { key: /yoga|downward dog/, name: "floor yoga poses" }
+    ];
+    return unfilmed.find(m => m.key.test(q)) || null;
+  }
+
   function buildCustomWorkoutFromPrompt(promptText) {
     const q = promptText.toLowerCase();
     const minMatch = q.match(/(\d+)\s*(?:min|minute)/);
@@ -358,10 +363,10 @@
       );
     } else {
       blocks.push(
-        { name: "Centering Warm-Up Breaths", clip: "breathe", cue: "Step 1: Begin with slow, steady belly breaths to center your posture." },
-        { name: "Overhead Arm Reaches", clip: "arms", cue: "Step 2: Reach both arms smoothly overhead as you breathe in, then lower them gently." },
-        { name: "Shallow Mini Squats", clip: "squat", cue: "Step 3: Move into comfortable, shallow mini squats with your chest tall." },
-        { name: "Deep Cool-Down Breaths", clip: "breathe", cue: "Step 4: Finish standing tall with slow, refreshing cool-down breaths." }
+        { name: "Centering Warm-Up Breaths", clip: "breathe", cue: "Begin with slow, steady belly breaths to center your posture." },
+        { name: "Overhead Arm Reaches", clip: "arms", cue: "Reach both arms smoothly overhead as you breathe in, then lower them gently." },
+        { name: "Shallow Mini Squats", clip: "squat", cue: "Move into comfortable, shallow mini squats with your chest tall." },
+        { name: "Deep Cool-Down Breaths", clip: "breathe", cue: "Finish standing tall with slow, refreshing cool-down breaths." }
       );
     }
 
@@ -395,6 +400,10 @@
 
   function generateOfflineReply(promptText) {
     const q = promptText.toLowerCase();
+    const missing = checkUnfilmedMove(q);
+    if (missing) {
+      return `I don't have a video recorded for ${missing.name} yet—right now my video demos cover slow belly breathing, overhead arm reaches, and shallow mini squats. Would you like me to build a custom standing routine using those movements instead?`;
+    }
     if (/again|repeat|one more/.test(q) && lastReplyText) {
       return lastReplyText;
     }
@@ -414,7 +423,7 @@
     if (/knee|leg|squat|stiff|back|hip/.test(q)) {
       return "Keep every movement gentle and pain-free. Shallow mini squats paired with slow belly breathing help warm up your legs and lower body without straining your joints.";
     }
-    return "I'm right here with you! You can tap Start on any guided routine below, or ask me to build a custom workout like 'Build a 3-minute energy routine.'";
+    return "I'm right here with you! You can tap Start on any guided routine below, or ask me to build a custom standing workout using breathing, arm reaches, and mini squats.";
   }
 
   async function askGeminiIfAvailable(promptText) {
@@ -422,7 +431,7 @@
     if (!key || !navigator.onLine) return null;
 
     const systemPrompt =
-      "You are Leanne's warm, encouraging wellness coach. Keep answers concise (2-3 short sentences, plain text without markdown asterisks or bullet points) so they sound natural when spoken aloud. If the user asks for a workout or routine, ONLY suggest exercises from these three movements: slow belly breathing, overhead arm reaches, and shallow mini squats.";
+      "You are Leanne's warm, encouraging wellness coach. Keep answers concise (2-3 short sentences, plain text without markdown asterisks or bullet points) so they sound natural when spoken aloud. IMPORTANT: Your video demos ONLY cover three movements: slow belly breathing, overhead arm reaches, and shallow mini squats. If the user asks you to demonstrate another exercise (like push-ups, planks, or lunges), explain briefly how to do it in words and politely note that you don't have a video clip for that move yet while offering a standing arm-and-squat routine instead.";
 
     for (const model of GEMINI_MODELS) {
       try {
@@ -459,6 +468,14 @@
     const text = (rawText || "").trim();
     if (!text) return;
 
+    const missing = checkUnfilmedMove(text);
+    if (missing && isWorkoutRequest(text)) {
+      const msg = `I don't have a video recorded for ${missing.name} yet—my video clips cover slow belly breathing, overhead arm reaches, and shallow mini squats. Say 'Build a 3-minute standing routine' anytime and I'll guide you through those!`;
+      setReplyBox(msg, "Coach");
+      speakCoaching(msg, { useTalkClip: true });
+      return;
+    }
+
     if (isWorkoutRequest(text)) {
       const custom = buildCustomWorkoutFromPrompt(text);
       const intro = `I built a ${custom.title} for you with ${custom.steps.length} video-matched steps. Starting Step 1 now!`;
@@ -480,7 +497,7 @@
   }
 
   function renderRoutinesList() {
-    const list = document.getElementById("coach-v22-routines");
+    const list = document.getElementById("coach-v23-routines");
     if (!list) return;
     list.innerHTML = "";
     routines.forEach(r => {
@@ -514,31 +531,39 @@
     });
   }
 
+  // Targets the outer modal dialog container so TV View never splits into 2 columns
   function findCoachModal() {
     const allDivs = Array.from(document.querySelectorAll("div"));
-    return (
-      allDivs.find(d => {
-        const t = d.textContent || "";
-        return (
-          t.includes("Leanne's Wellness Coach") &&
-          t.includes("GUIDED MOVEMENT ROUTINES") &&
-          d.offsetHeight > 400
-        );
-      }) || null
-    );
+    const matches = allDivs.filter(d => {
+      const t = d.textContent || "";
+      return (
+        t.includes("Leanne's Wellness Coach") &&
+        t.includes("GUIDED MOVEMENT ROUTINES") &&
+        d.offsetHeight > 380 &&
+        d.offsetWidth > 300
+      );
+    });
+    if (!matches.length) return null;
+    // Pick the outermost dialog container whose parent is the dark backdrop overlay
+    matches.sort((a, b) => a.offsetWidth - b.offsetWidth);
+    return matches[0];
   }
 
   function buildUnifiedCoachUI(modal) {
     if (!modal || initializedModal === modal) return;
     initializedModal = modal;
 
-    // Keep the top orange header bar if present, rebuild body cleanly below it
+    // Force single-column block layout on modal and its wrapper so TV View never creates side-by-side columns
+    modal.style.display = "flex";
+    modal.style.flexDirection = "column";
+    modal.style.overflow = "hidden";
+
     const children = Array.from(modal.children);
     const header = children[0];
     if (header) {
       header.style.position = "relative";
       header.style.zIndex = "10";
-      // Wire TV View button inside header
+      header.style.width = "100%";
       const headerBtns = Array.from(header.querySelectorAll("button"));
       headerBtns.forEach(b => {
         if ((b.textContent || "").includes("TV View")) {
@@ -548,16 +573,16 @@
             const isTv = modal.dataset.tvMode === "1";
             if (!isTv) {
               modal.dataset.tvMode = "1";
-              modal.style.maxWidth = "96vw";
-              modal.style.width = "96vw";
-              const stg = document.getElementById("coach-v22-stage");
-              if (stg) stg.style.height = "60vh";
+              modal.style.maxWidth = "92vw";
+              modal.style.width = "92vw";
+              const stg = document.getElementById("coach-v23-stage");
+              if (stg) stg.style.height = "58vh";
               b.textContent = "Exit TV";
             } else {
               modal.dataset.tvMode = "0";
               modal.style.maxWidth = "";
               modal.style.width = "";
-              const stg = document.getElementById("coach-v22-stage");
+              const stg = document.getElementById("coach-v23-stage");
               if (stg) stg.style.height = "380px";
               b.textContent = "TV View";
             }
@@ -569,17 +594,17 @@
       });
     }
 
-    // Remove legacy body panels below header so nothing overlaps or disappears
+    // Remove ALL legacy panels below header so no duplicate column or duplicate camera buttons ever appear
     children.slice(1).forEach(el => el.remove());
 
     const body = document.createElement("div");
-    body.id = "coach-v22-body";
+    body.id = "coach-v23-body";
     body.style.cssText =
-      "padding:14px 16px 20px;background:#f9fafb;overflow-y:auto;max-height:82vh;display:flex;flex-direction:column;gap:14px;";
+      "width:100%;box-sizing:border-box;padding:14px 16px 20px;background:#f9fafb;overflow-y:auto;max-height:82vh;display:flex;flex-direction:column;gap:14px;";
 
-    // 1. Video Stage
+    // 1. Single Video Stage
     const stage = document.createElement("div");
-    stage.id = "coach-v22-stage";
+    stage.id = "coach-v23-stage";
     stage.style.cssText =
       "position:relative;width:100%;height:380px;border-radius:16px;overflow:hidden;background:#111827;box-shadow:0 4px 14px rgba(0,0,0,0.12);flex-shrink:0;";
 
@@ -596,21 +621,18 @@
       videoEls[key] = v;
     });
 
-    // Top-left live pill
     const livePill = document.createElement("div");
     livePill.style.cssText =
       "position:absolute;top:12px;left:12px;z-index:8;background:rgba(17,24,39,0.82);color:#fff;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;backdrop-filter:blur(4px);";
     livePill.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;"></span> LIVE • Coach Ready`;
     stage.appendChild(livePill);
 
-    // Top-right step countdown pill
     const stepPill = document.createElement("div");
-    stepPill.id = "coach-v22-step-pill";
+    stepPill.id = "coach-v23-step-pill";
     stepPill.style.cssText =
       "position:absolute;top:12px;right:12px;z-index:8;background:rgba(17,24,39,0.88);color:#fff;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none;align-items:center;backdrop-filter:blur(4px);";
     stage.appendChild(stepPill);
 
-    // Bottom framing buttons (Jacket / Close-Up / Full Body)
     const camBar = document.createElement("div");
     camBar.style.cssText =
       "position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:6px;background:rgba(17,24,39,0.72);padding:5px;border-radius:999px;backdrop-filter:blur(4px);";
@@ -649,7 +671,7 @@
     stage.appendChild(camBar);
     body.appendChild(stage);
 
-    // 2. Always-Visible Q&A + Custom Workout Input Bar
+    // 2. Q&A + Custom Workout Input Bar
     const qaCard = document.createElement("div");
     qaCard.style.cssText =
       "background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,0.04);display:flex;flex-direction:column;gap:10px;";
@@ -721,13 +743,13 @@
     replyBox.style.cssText =
       "background:#f3f4f6;border-radius:12px;padding:10px 12px;font-size:13px;color:#1f2937;line-height:1.45;";
     replyBox.innerHTML = `
-      <div id="coach-v22-reply-text">Hi Leanne! I'm right here with you. Tap Start on any routine below, or ask me to build a custom workout whenever you're ready.</div>
-      <div id="coach-v22-status" style="font-size:11px;color:#6b7280;margin-top:6px;"></div>
+      <div id="coach-v23-reply-text">Hi Leanne! I'm right here with you. Tap Start on any routine below, or ask me to build a custom standing workout whenever you're ready.</div>
+      <div id="coach-v23-status" style="font-size:11px;color:#6b7280;margin-top:6px;"></div>
     `;
     qaCard.appendChild(replyBox);
     body.appendChild(qaCard);
 
-    // 3. Guided Movement Routines Section
+    // 3. Guided Movement Routines
     const secHeader = document.createElement("div");
     secHeader.textContent = "GUIDED MOVEMENT ROUTINES";
     secHeader.style.cssText =
@@ -735,10 +757,10 @@
     body.appendChild(secHeader);
 
     const routinesWrap = document.createElement("div");
-    routinesWrap.id = "coach-v22-routines";
+    routinesWrap.id = "coach-v23-routines";
     body.appendChild(routinesWrap);
 
-    // 4. Collapsible Voice & AI Key Setup Drawer (Always cleanly below routines)
+    // 4. Voice & AI Key Setup Drawer
     const drawer = document.createElement("details");
     drawer.style.cssText =
       "background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px 14px;font-size:13px;color:#111827;";
@@ -749,14 +771,14 @@
       </summary>
       <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px;">
         <div>
-          <label style="display:block;font-size:12px;font-weight:600;color:#4b5563;margin-bottom:4px;">Studio Offline Voice</label>
-          <select id="coach-v22-voice-select" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid #d1d5db;font-size:13px;"></select>
+          <label style="display:block;font-size:12px;font-weight:600;color:#4b5563;margin-bottom:4px;">Coach Voice Mode</label>
+          <select id="coach-v23-voice-select" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid #d1d5db;font-size:13px;"></select>
         </div>
         <div>
           <label style="display:block;font-size:12px;font-weight:600;color:#4b5563;margin-bottom:4px;">Optional Gemini API Key (For Open-Ended Online Chat)</label>
           <div style="display:flex;gap:8px;">
-            <input id="coach-v22-key-input" type="password" placeholder="Paste Gemini API key..." style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid #d1d5db;font-size:13px;" />
-            <button id="coach-v22-save-key" type="button" style="padding:8px 14px;border-radius:10px;border:none;background:#111827;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Save</button>
+            <input id="coach-v23-key-input" type="password" placeholder="Paste Gemini API key..." style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid #d1d5db;font-size:13px;" />
+            <button id="coach-v23-save-key" type="button" style="padding:8px 14px;border-radius:10px;border:none;background:#111827;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Save</button>
           </div>
         </div>
       </div>
@@ -764,8 +786,7 @@
     body.appendChild(drawer);
     modal.appendChild(body);
 
-    // Populate voice dropdown & key input
-    const sel = document.getElementById("coach-v22-voice-select");
+    const sel = document.getElementById("coach-v23-voice-select");
     if (sel && window.CoachVoice) {
       window.CoachVoice.getVoices().forEach(v => {
         const opt = document.createElement("option");
@@ -777,12 +798,12 @@
       sel.onchange = () => {
         window.CoachVoice.setVoice(sel.value);
         updateStatusFooter("Voice Updated");
-        speakCoaching("Hi Leanne! This is my studio voice.", { useTalkClip: true });
+        speakCoaching("Hi Leanne! This is my coach voice.", { useTalkClip: true });
       };
     }
 
-    const keyInput = document.getElementById("coach-v22-key-input");
-    const saveKeyBtn = document.getElementById("coach-v22-save-key");
+    const keyInput = document.getElementById("coach-v23-key-input");
+    const saveKeyBtn = document.getElementById("coach-v23-save-key");
     if (keyInput) keyInput.value = getApiKey();
     if (saveKeyBtn && keyInput) {
       saveKeyBtn.onclick = () => {

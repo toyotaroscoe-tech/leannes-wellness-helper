@@ -1,5 +1,5 @@
-// sw.js — v22 Offline Cache (App Shell + 5 Coach Videos + Kokoro-82M Neural Voice Model)
-const CACHE_NAME = "wellness-coach-offline-v22";
+// sw.js — v23 Offline Cache (App Shell + 5 Coach Videos + Kokoro-82M Neural Voice Model)
+const CACHE_NAME = "wellness-coach-offline-v23";
 const KOKORO_CACHE = "kokoro-voice-model-v12";
 
 const CORE_ASSETS = [
@@ -67,12 +67,10 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Never intercept live Gemini API calls
   if (url.hostname.includes("generativelanguage.googleapis.com")) {
     return;
   }
 
-  // Cache Kokoro-82M ONNX/WASM assets permanently across updates
   if (
     url.hostname.includes("huggingface.co") ||
     url.hostname.includes("jsdelivr.net") ||
@@ -93,13 +91,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Serve cached MP4 range requests cleanly offline
   if (url.pathname.endsWith(".mp4") && req.headers.has("range")) {
     event.respondWith(handleRangeVideo(req));
     return;
   }
 
-  // Cache-first for app assets with network update
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
       const networkFetch = fetch(req)
