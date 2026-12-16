@@ -799,7 +799,7 @@
       ? `You are a warm, encouraging personal wellness coach. Create a gentle 3-step guided routine for the user's request. Return ONLY valid JSON with keys: "title" (string), "duration" (string like "2 min"), "summary" (short string), and "steps" (array of 3 objects, each with "name", "seconds" integer 30-50, "video" one of "arms"|"squat"|"breathe", "camera" one of "full"|"closeup", and "cue" spoken instruction starting with "Step 1 of 3: " etc.). Never refuse any exercise; adapt it safely.`
       : `You are a warm, practical personal wellness coach. Answer concisely in 2-3 supportive sentences suitable for reading aloud.`;
 
-    for (const model of models) {
+ for (const model of models) {
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -807,9 +807,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: systemPrompt + "
-
-User request: " + promptText }] }]
+              contents: [{ parts: [{ text: systemPrompt + "\n\nUser request: " + promptText }] }]
             })
           }
         );
@@ -839,6 +837,7 @@ User request: " + promptText }] }]
           }
         }
         return { workout: null, text: raw.trim(), source: `Gemini AI (${model})` };
+
       } catch (_) {}
     }
 
