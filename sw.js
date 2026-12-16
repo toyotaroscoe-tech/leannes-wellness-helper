@@ -1,5 +1,5 @@
-/* sw.js v34 - Offline Cache & Fast Video/Coach Asset Support */
-const CACHE_NAME = "wellness-coach-offline-v34";
+/* sw.js v35 - Offline Cache & Fast Video/Coach Asset Support */
+const CACHE_NAME = "wellness-coach-offline-v35";
 const CORE_ASSETS = [
   "./",
   "./index.html",
