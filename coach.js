@@ -1,8 +1,8 @@
-/* coach.js v33 - Real-Human Studio Trainer, Unobstructed Face Layout, Custom AI & Offline Routines */
+/* coach.js v34 - Clean Responsive Studio Trainer (Option C: Wide Desktop Split + Compact Mobile Card) */
 (function () {
   "use strict";
 
-  const VERSION = "v33";
+  const VERSION = "v34";
   const STORAGE_KEY_API = "leannes_gemini_api_key";
   const STORAGE_KEY_CUSTOM = "leannes_custom_routines_v33";
   const STORAGE_KEY_CAMERA = "leannes_coach_camera_v33";
@@ -16,7 +16,7 @@
   };
 
   const GREETING_TEXT =
-    "Hi there! I'm right here with you. Tap Start on any routine below, try a quick-start workout chip, or ask me for any custom exercise whenever you're ready.";
+    "Hi there! I'm right here with you. Tap Start on any routine, try a quick-start chip, or ask me for any custom exercise whenever you're ready.";
 
   const BASE_ROUTINES = [
     {
@@ -181,8 +181,8 @@
   ];
 
   const QUICK_CHIPS = [
-    { label: "💪 Guided Push-Ups", prompt: "Guide me through a gentle push-up routine" },
-    { label: "🙆 Left & Right Reach", prompt: "Build a left and right side reach routine" },
+    { label: "💪 Push-Ups", prompt: "Guide me through a gentle push-up routine" },
+    { label: "🙆 Side Reach", prompt: "Build a left and right side reach routine" },
     { label: "🧘 Gentle Plank", prompt: "Guide me through a gentle plank and core routine" },
     { label: "✨ Neck & Shoulders", prompt: "Create a neck and shoulder release routine" }
   ];
@@ -190,6 +190,8 @@
   let state = {
     isOpen: false,
     isTv: false,
+    showSettings: false,
+    showAllRoutines: false,
     camera: localStorage.getItem(STORAGE_KEY_CAMERA) || "full",
     activeRoutine: null,
     stepIndex: 0,
@@ -202,6 +204,14 @@
     customRoutines: loadCustomRoutines(),
     greetedThisOpen: false
   };
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
   function loadCustomRoutines() {
     try {
@@ -220,57 +230,103 @@
   }
 
   function injectStyles() {
-    if (document.getElementById("coach-v33-styles")) return;
+    if (document.getElementById("coach-v34-styles")) return;
     const style = document.createElement("style");
-    style.id = "coach-v33-styles";
+    style.id = "coach-v34-styles";
     style.textContent = `
-      #coach-v33-root {
+      /* Responsive Modal Sizing: Compact Card on Mobile, Wide Clean Workspace on Desktop */
+      .c34-modal-wide {
+        width: min(980px, 95vw) !important;
+        max-width: min(980px, 95vw) !important;
+        max-height: 92vh !important;
+        border-radius: 22px !important;
+        transition: width 0.2s ease, max-width 0.2s ease;
+      }
+      @media (max-width: 820px) {
+        .c34-modal-wide {
+          width: min(460px, 96vw) !important;
+          max-width: min(460px, 96vw) !important;
+        }
+      }
+
+      #coach-v34-root {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         color: #1f2937;
         box-sizing: border-box;
       }
-      #coach-v33-root *, #coach-v33-root *::before, #coach-v33-root *::after {
+      #coach-v34-root *, #coach-v34-root *::before, #coach-v34-root *::after {
         box-sizing: border-box;
       }
-      .c33-stage {
+
+      /* Two-column clean split on desktop (>= 821px), single compact stack on mobile */
+      .c34-layout {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      @media (min-width: 821px) {
+        .c34-layout {
+          grid-template-columns: 360px 1fr;
+          gap: 18px;
+          align-items: start;
+        }
+        .c34-tv .c34-layout {
+          grid-template-columns: 460px 1fr;
+        }
+      }
+
+      .c34-left-col {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .c34-right-col {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .c34-stage {
         position: relative;
         width: 100%;
-        height: 295px;
+        height: 290px;
         background: #e5e7eb;
         border-radius: 18px;
         overflow: hidden;
-        margin-bottom: 12px;
         box-shadow: inset 0 0 0 1px rgba(0,0,0,0.06);
       }
-      .c33-tv .c33-stage {
-        height: 410px;
+      .c34-tv .c34-stage {
+        height: 390px;
       }
-      @media (min-width: 768px) {
-        .c33-stage { height: 340px; }
-        .c33-tv .c33-stage { height: 460px; }
+      @media (min-width: 821px) {
+        .c34-stage { height: 390px; }
+        .c34-tv .c34-stage { height: 480px; }
       }
-      .c33-video {
+
+      .c34-video {
         width: 100%;
         height: 100%;
         display: block;
         transition: transform 0.35s ease, object-fit 0.2s ease;
         background: #dcdcdc;
       }
-      .c33-cam-full {
+      .c34-cam-full {
         object-fit: contain;
         transform: scale(1);
       }
-      .c33-cam-jacket {
+      .c34-cam-jacket {
         object-fit: cover;
         object-position: center 22%;
         transform: scale(1.06);
       }
-      .c33-cam-closeup {
+      .c34-cam-closeup {
         object-fit: cover;
         object-position: center 14%;
         transform: scale(1.42);
       }
-      .c33-top-bar {
+
+      .c34-top-bar {
         position: absolute;
         top: 10px;
         left: 10px;
@@ -282,12 +338,12 @@
         pointer-events: none;
         z-index: 4;
       }
-      .c33-live-pill {
+      .c34-live-pill {
         background: rgba(17, 24, 39, 0.84);
         color: #fff;
         font-size: 11px;
         font-weight: 700;
-        padding: 5px 10px;
+        padding: 4px 10px;
         border-radius: 999px;
         display: inline-flex;
         align-items: center;
@@ -295,35 +351,35 @@
         white-space: nowrap;
         backdrop-filter: blur(4px);
       }
-      .c33-live-dot {
+      .c34-live-dot {
         width: 7px;
         height: 7px;
         border-radius: 50%;
         background: #22c55e;
         flex-shrink: 0;
       }
-      .c33-timer-pill {
+      .c34-timer-pill {
         background: rgba(17, 24, 39, 0.88);
         color: #fff;
         font-size: 11px;
         font-weight: 700;
-        padding: 5px 11px;
+        padding: 4px 11px;
         border-radius: 999px;
         white-space: nowrap;
         backdrop-filter: blur(4px);
       }
-      .c33-step-banner-wrap {
+      .c34-step-banner-wrap {
         position: absolute;
         left: 12px;
         right: 12px;
-        bottom: 56px;
+        bottom: 50px;
         display: flex;
         justify-content: center;
         pointer-events: none;
         z-index: 4;
       }
-      .c33-step-banner {
-        background: rgba(234, 88, 12, 0.92);
+      .c34-step-banner {
+        background: rgba(234, 88, 12, 0.94);
         color: #fff;
         font-size: 12px;
         font-weight: 700;
@@ -335,21 +391,21 @@
         text-overflow: ellipsis;
         box-shadow: 0 2px 8px rgba(0,0,0,0.22);
       }
-      .c33-cam-bar {
+      .c34-cam-bar {
         position: absolute;
         left: 0;
         right: 0;
         bottom: 10px;
         display: flex;
         justify-content: center;
-        gap: 8px;
+        gap: 6px;
         z-index: 5;
         padding: 0 10px;
       }
-      .c33-cam-btn {
+      .c34-cam-btn {
         border: none;
         border-radius: 999px;
-        padding: 6px 14px;
+        padding: 5px 12px;
         font-size: 12px;
         font-weight: 700;
         cursor: pointer;
@@ -358,105 +414,126 @@
         box-shadow: 0 2px 6px rgba(0,0,0,0.16);
         transition: all 0.15s ease;
       }
-      .c33-cam-btn.active {
+      .c34-cam-btn.active {
         background: #ea580c;
         color: #fff;
       }
-      .c33-qa-card {
+
+      /* Single Unified Prompt & Reply Card */
+      .c34-qa-card {
         background: #f9fafb;
         border: 1px solid #e5e7eb;
         border-radius: 16px;
         padding: 12px;
-        margin-bottom: 14px;
       }
-      .c33-input-row {
+      .c34-input-row {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
       }
-      .c33-input {
+      .c34-input {
         flex: 1;
         min-width: 0;
         border: 1px solid #d1d5db;
         border-radius: 12px;
-        padding: 10px 12px;
+        padding: 9px 12px;
         font-size: 14px;
         background: #fff;
         color: #111827;
         outline: none;
       }
-      .c33-input:focus {
+      .c34-input:focus {
         border-color: #ea580c;
       }
-      .c33-mic-btn {
-        width: 40px;
-        height: 40px;
+      .c34-mic-btn, .c34-gear-btn {
+        width: 38px;
+        height: 38px;
         border-radius: 12px;
         border: 1px solid #d1d5db;
         background: #fff;
-        font-size: 16px;
+        font-size: 15px;
         cursor: pointer;
         flex-shrink: 0;
         display: inline-flex;
         align-items: center;
         justify-content: center;
       }
-      .c33-mic-btn.listening {
+      .c34-mic-btn.listening {
         background: #fee2e2;
         border-color: #ef4444;
       }
-      .c33-send-btn {
+      .c34-gear-btn.active {
+        background: #fff7ed;
+        border-color: #ea580c;
+      }
+      .c34-send-btn {
         background: #ea580c;
         color: #fff;
         border: none;
         border-radius: 12px;
-        padding: 10px 16px;
+        padding: 9px 15px;
         font-size: 14px;
         font-weight: 700;
         cursor: pointer;
         flex-shrink: 0;
       }
-      .c33-chips {
+
+      /* Horizontal scrollable chips on mobile, clean wrap on desktop */
+      .c34-chips {
         display: flex;
-        flex-wrap: wrap;
         gap: 6px;
-        margin-bottom: 10px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+        margin-bottom: 8px;
+        scrollbar-width: none;
       }
-      .c33-chip {
+      .c34-chips::-webkit-scrollbar {
+        display: none;
+      }
+      @media (min-width: 821px) {
+        .c34-chips {
+          flex-wrap: wrap;
+          overflow-x: visible;
+        }
+      }
+      .c34-chip {
         background: #fff7ed;
         border: 1px solid #fed7aa;
         color: #9a3412;
         border-radius: 999px;
-        padding: 5px 11px;
+        padding: 4px 10px;
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
-      .c33-reply-box {
+
+      .c34-reply-box {
         background: #fff;
         border: 1px solid #e5e7eb;
-        border-radius: 14px;
-        padding: 12px 12px 14px 12px;
+        border-radius: 12px;
+        padding: 10px 12px;
       }
-      .c33-reply-top {
+      .c34-reply-top {
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
         gap: 10px;
       }
-      .c33-reply-text {
+      .c34-reply-text {
         font-size: 14px;
-        line-height: 1.48;
+        line-height: 1.45;
         color: #1f2937;
         margin: 0;
         flex: 1;
       }
-      .c33-speak-btn {
+      .c34-speak-btn {
         background: #fff;
         border: 1px solid #d1d5db;
         border-radius: 999px;
-        padding: 5px 11px;
+        padding: 4px 10px;
         font-size: 12px;
         font-weight: 700;
         color: #1f2937;
@@ -464,123 +541,129 @@
         white-space: nowrap;
         flex-shrink: 0;
       }
-      .c33-meta {
-        margin-top: 8px;
+      .c34-meta {
+        margin-top: 6px;
         font-size: 11px;
         color: #6b7280;
-        line-height: 1.35;
       }
-      .c33-section-label {
+
+      /* Collapsible Settings Drawer */
+      .c34-settings-drawer {
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 14px;
+        padding: 12px;
+        margin-top: 8px;
+      }
+      .c34-field-label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: #4b5563;
+        margin: 6px 0 4px 0;
+      }
+      .c34-select {
+        width: 100%;
+        border: 1px solid #d1d5db;
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 13px;
+        background: #fff;
+        color: #111827;
+      }
+      .c34-key-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .c34-save-btn {
+        background: #111827;
+        color: #fff;
+        border: none;
+        border-radius: 10px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* Routines Section */
+      .c34-section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 2px 2px 6px 2px;
+      }
+      .c34-section-label {
         font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.06em;
         color: #6b7280;
         text-transform: uppercase;
-        margin: 14px 0 8px 2px;
       }
-      .c33-routine-card {
+      .c34-toggle-link {
+        background: none;
+        border: none;
+        color: #ea580c;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 0;
+      }
+
+      .c34-routine-card {
         background: #fff;
         border: 1px solid #e5e7eb;
-        border-radius: 16px;
-        padding: 12px 14px;
-        margin-bottom: 10px;
+        border-radius: 14px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 10px;
       }
-      .c33-routine-card.active {
+      .c34-routine-card.active {
         border-color: #ea580c;
         background: #fff7ed;
       }
-      .c33-routine-info {
+      .c34-routine-info {
         flex: 1;
         min-width: 0;
       }
-      .c33-routine-title {
-        font-size: 15px;
+      .c34-routine-title {
+        font-size: 14px;
         font-weight: 700;
         color: #111827;
-        margin: 0 0 3px 0;
+        margin: 0 0 2px 0;
       }
-      .c33-routine-title span {
+      .c34-routine-title span {
         font-weight: 500;
         color: #6b7280;
-        font-size: 13px;
+        font-size: 12px;
       }
-      .c33-routine-desc {
-        font-size: 13px;
+      .c34-routine-desc {
+        font-size: 12px;
         color: #4b5563;
         margin: 0;
         line-height: 1.35;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
       }
-      .c33-start-btn {
+      .c34-start-btn {
         background: #ea580c;
         color: #fff;
         border: none;
         border-radius: 999px;
-        padding: 8px 18px;
-        font-size: 13px;
+        padding: 7px 15px;
+        font-size: 12px;
         font-weight: 700;
         cursor: pointer;
         flex-shrink: 0;
       }
-      .c33-start-btn.stop {
+      .c34-start-btn.stop {
         background: #dc2626;
-      }
-      .c33-settings-card {
-        background: #f9fafb;
-        border: 1px solid #e5e7eb;
-        border-radius: 16px;
-        padding: 12px 14px;
-        margin-top: 12px;
-      }
-      .c33-settings-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 8px;
-      }
-      .c33-settings-title {
-        font-size: 14px;
-        font-weight: 700;
-        color: #111827;
-      }
-      .c33-settings-badge {
-        font-size: 12px;
-        font-weight: 700;
-        color: #ea580c;
-      }
-      .c33-field-label {
-        display: block;
-        font-size: 12px;
-        font-weight: 600;
-        color: #4b5563;
-        margin: 8px 0 4px 0;
-      }
-      .c33-select {
-        width: 100%;
-        border: 1px solid #d1d5db;
-        border-radius: 10px;
-        padding: 9px 10px;
-        font-size: 13px;
-        background: #fff;
-        color: #111827;
-      }
-      .c33-key-row {
-        display: flex;
-        gap: 8px;
-        margin-top: 4px;
-      }
-      .c33-save-btn {
-        background: #111827;
-        color: #fff;
-        border: none;
-        border-radius: 10px;
-        padding: 9px 16px;
-        font-size: 13px;
-        font-weight: 700;
-        cursor: pointer;
       }
     `;
     document.head.appendChild(style);
@@ -773,7 +856,7 @@
   }
 
   function isWorkoutRequest(text) {
-    return /(routine|workout|exercise|push[\s-]?up|plank|squat|stretch|reach|hip|shoulder|neck|back|leg|core|yoga|guide me|build|make me|create)/i.test(
+    return /\b(routine|workout|exercise|push[\s-]?up|plank|squat|stretch|reach|hip|shoulder|neck|back|leg|core|yoga|guide me|build|make me|create)\b/i.test(
       text
     );
   }
@@ -799,7 +882,7 @@
       ? `You are a warm, encouraging personal wellness coach. Create a gentle 3-step guided routine for the user's request. Return ONLY valid JSON with keys: "title" (string), "duration" (string like "2 min"), "summary" (short string), and "steps" (array of 3 objects, each with "name", "seconds" integer 30-50, "video" one of "arms"|"squat"|"breathe", "camera" one of "full"|"closeup", and "cue" spoken instruction starting with "Step 1 of 3: " etc.). Never refuse any exercise; adapt it safely.`
       : `You are a warm, practical personal wellness coach. Answer concisely in 2-3 supportive sentences suitable for reading aloud.`;
 
- for (const model of models) {
+    for (const model of models) {
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -837,7 +920,6 @@
           }
         }
         return { workout: null, text: raw.trim(), source: `Gemini AI (${model})` };
-
       } catch (_) {}
     }
 
@@ -882,7 +964,7 @@
   }
 
   function updateVideoSource() {
-    const vid = document.getElementById("c33-video-el");
+    const vid = document.getElementById("c34-video-el");
     if (!vid) return;
 
     let desired = "idle";
@@ -904,8 +986,8 @@
       if (p && typeof p.catch === "function") p.catch(() => {});
     }
 
-    vid.className = "c33-video c33-cam-" + state.camera;
-    document.querySelectorAll(".c33-cam-btn").forEach((btn) => {
+    vid.className = "c34-video c34-cam-" + state.camera;
+    document.querySelectorAll(".c34-cam-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.cam === state.camera);
     });
   }
@@ -961,7 +1043,7 @@
         return;
       }
       state.secondsLeft -= 1;
-      const pill = document.getElementById("c33-timer-pill");
+      const pill = document.getElementById("c34-timer-pill");
       if (pill) {
         pill.textContent = `Step ${state.stepIndex + 1}/${state.activeRoutine.steps.length} • ${formatTime(state.secondsLeft)}`;
       }
@@ -984,7 +1066,7 @@
     const promptText = (rawText || "").trim();
     if (!promptText) return;
 
-    const inputEl = document.getElementById("c33-prompt-input");
+    const inputEl = document.getElementById("c34-prompt-input");
     if (inputEl) inputEl.value = "";
 
     state.lastReply = "Putting that together for you...";
@@ -1012,7 +1094,7 @@
       renderReplyOnly();
       return;
     }
-    const micBtn = document.getElementById("c33-mic-btn");
+    const micBtn = document.getElementById("c34-mic-btn");
     const rec = new SR();
     rec.lang = "en-US";
     rec.interimResults = false;
@@ -1038,20 +1120,23 @@
   }
 
   function renderReplyOnly() {
-    const replyTextEl = document.getElementById("c33-reply-text");
-    const metaEl = document.getElementById("c33-meta-text");
+    const replyTextEl = document.getElementById("c34-reply-text");
+    const metaEl = document.getElementById("c34-meta-text");
     if (replyTextEl) replyTextEl.textContent = state.lastReply;
     if (metaEl) metaEl.textContent = `${state.lastMeta} • ${getVoiceStatusLabel()}`;
   }
 
   function renderAll() {
-    const root = document.getElementById("coach-v33-root");
+    const root = document.getElementById("coach-v34-root");
     if (!root) return;
 
-    root.classList.toggle("c33-tv", state.isTv);
+    root.classList.toggle("c34-tv", state.isTv);
 
     const activeStep = state.activeRoutine ? state.activeRoutine.steps[state.stepIndex] : null;
     const allRoutines = [...state.customRoutines, ...BASE_ROUTINES];
+    const isDesktop = window.innerWidth >= 821;
+    const visibleRoutines =
+      state.showAllRoutines || isDesktop ? allRoutines : allRoutines.slice(0, 3);
 
     const voiceOptions =
       window.CoachVoice && typeof window.CoachVoice.getVoiceOptions === "function"
@@ -1064,86 +1149,106 @@
     const savedKey = localStorage.getItem(STORAGE_KEY_API) || "";
 
     root.innerHTML = `
-      <div class="c33-stage">
-        <video id="c33-video-el" class="c33-video c33-cam-${state.camera}" autoplay loop muted playsinline></video>
-        <div class="c33-top-bar">
-          <div class="c33-live-pill"><span class="c33-live-dot"></span><span>LIVE</span></div>
-          ${
-            activeStep
-              ? `<div id="c33-timer-pill" class="c33-timer-pill">Step ${state.stepIndex + 1}/${state.activeRoutine.steps.length} • ${formatTime(state.secondsLeft)}</div>`
-              : `<div class="c33-timer-pill">Coach Ready</div>`
-          }
-        </div>
-        ${
-          activeStep
-            ? `<div class="c33-step-banner-wrap"><div class="c33-step-banner">${activeStep.name}</div></div>`
-            : ""
-        }
-        <div class="c33-cam-bar">
-          <button type="button" class="c33-cam-btn ${state.camera === "jacket" ? "active" : ""}" data-cam="jacket">Jacket</button>
-          <button type="button" class="c33-cam-btn ${state.camera === "closeup" ? "active" : ""}" data-cam="closeup">Close-Up</button>
-          <button type="button" class="c33-cam-btn ${state.camera === "full" ? "active" : ""}" data-cam="full">Full Body</button>
-        </div>
-      </div>
-
-      <div class="c33-qa-card">
-        <div class="c33-input-row">
-          <input id="c33-prompt-input" class="c33-input" type="text" placeholder="Ask anything (e.g., 'Guide me in push-ups')..." />
-          <button type="button" id="c33-mic-btn" class="c33-mic-btn" title="Speak request">🎤</button>
-          <button type="button" id="c33-send-btn" class="c33-send-btn">Send</button>
-        </div>
-        <div class="c33-chips">
-          ${QUICK_CHIPS.map(
-            (c, i) => `<button type="button" class="c33-chip" data-chip-idx="${i}">${c.label}</button>`
-          ).join("")}
-        </div>
-        <div class="c33-reply-box">
-          <div class="c33-reply-top">
-            <p id="c33-reply-text" class="c33-reply-text">${state.lastReply}</p>
-            <button type="button" id="c33-speak-btn" class="c33-speak-btn">🔊 Speak</button>
+      <div class="c34-layout">
+        <div class="c34-left-col">
+          <div class="c34-stage">
+            <video id="c34-video-el" class="c34-video c34-cam-${state.camera}" autoplay loop muted playsinline></video>
+            <div class="c34-top-bar">
+              <div class="c34-live-pill"><span class="c34-live-dot"></span><span>LIVE</span></div>
+              ${
+                activeStep
+                  ? `<div id="c34-timer-pill" class="c34-timer-pill">Step ${state.stepIndex + 1}/${state.activeRoutine.steps.length} • ${formatTime(state.secondsLeft)}</div>`
+                  : `<div class="c34-timer-pill">Coach Ready</div>`
+              }
+            </div>
+            ${
+              activeStep
+                ? `<div class="c34-step-banner-wrap"><div class="c34-step-banner">${escapeHtml(activeStep.name)}</div></div>`
+                : ""
+            }
+            <div class="c34-cam-bar">
+              <button type="button" class="c34-cam-btn ${state.camera === "jacket" ? "active" : ""}" data-cam="jacket">Jacket</button>
+              <button type="button" class="c34-cam-btn ${state.camera === "closeup" ? "active" : ""}" data-cam="closeup">Close-Up</button>
+              <button type="button" class="c34-cam-btn ${state.camera === "full" ? "active" : ""}" data-cam="full">Full Body</button>
+            </div>
           </div>
-          <div id="c33-meta-text" class="c33-meta">${state.lastMeta} • ${getVoiceStatusLabel()}</div>
         </div>
-      </div>
 
-      <div class="c33-section-label">Guided Movement Routines</div>
-      <div>
-        ${allRoutines
-          .map((r) => {
-            const isRunning = state.activeRoutine && state.activeRoutine.id === r.id;
-            return `
-              <div class="c33-routine-card ${isRunning ? "active" : ""}">
-                <div class="c33-routine-info">
-                  <h4 class="c33-routine-title">${r.title} <span>• ${r.duration}</span></h4>
-                  <p class="c33-routine-desc">${r.summary}</p>
-                </div>
-                <button type="button" class="c33-start-btn ${isRunning ? "stop" : ""}" data-routine-id="${r.id}">
-                  ${isRunning ? "Stop" : "Start"}
-                </button>
+        <div class="c34-right-col">
+          <div class="c34-qa-card">
+            <div class="c34-input-row">
+              <input id="c34-prompt-input" class="c34-input" type="text" placeholder="Ask anything or request a routine..." />
+              <button type="button" id="c34-mic-btn" class="c34-mic-btn" title="Speak request">🎤</button>
+              <button type="button" id="c34-gear-btn" class="c34-gear-btn ${state.showSettings ? "active" : ""}" title="Voice & AI Key Settings">⚙️</button>
+              <button type="button" id="c34-send-btn" class="c34-send-btn">Send</button>
+            </div>
+            <div class="c34-chips">
+              ${QUICK_CHIPS.map(
+                (c, i) => `<button type="button" class="c34-chip" data-chip-idx="${i}">${escapeHtml(c.label)}</button>`
+              ).join("")}
+            </div>
+            <div class="c34-reply-box">
+              <div class="c34-reply-top">
+                <p id="c34-reply-text" class="c34-reply-text">${escapeHtml(state.lastReply)}</p>
+                <button type="button" id="c34-speak-btn" class="c34-speak-btn">🔊 Speak</button>
               </div>
-            `;
-          })
-          .join("")}
-      </div>
+              <div id="c34-meta-text" class="c34-meta">${escapeHtml(state.lastMeta)} • ${escapeHtml(getVoiceStatusLabel())}</div>
+            </div>
 
-      <div class="c33-settings-card">
-        <div class="c33-settings-head">
-          <span class="c33-settings-title">Voice & AI Key Setup</span>
-          <span class="c33-settings-badge">Instant English Ready</span>
-        </div>
-        <label class="c33-field-label" for="c33-voice-select">Coach Voice Mode</label>
-        <select id="c33-voice-select" class="c33-select">
-          ${voiceOptions
-            .map(
-              (o) =>
-                `<option value="${o.id}" ${o.id === currentVoiceMode ? "selected" : ""}>${o.label}</option>`
-            )
-            .join("")}
-        </select>
-        <label class="c33-field-label" for="c33-api-input">Optional Gemini API Key (For Open-Ended Online Chat)</label>
-        <div class="c33-key-row">
-          <input id="c33-api-input" class="c33-input" type="password" placeholder="Paste Gemini API key..." value="${savedKey}" />
-          <button type="button" id="c33-save-key-btn" class="c33-save-btn">Save</button>
+            ${
+              state.showSettings
+                ? `
+              <div class="c34-settings-drawer">
+                <label class="c34-field-label" for="c34-voice-select">Coach Voice Mode</label>
+                <select id="c34-voice-select" class="c34-select">
+                  ${voiceOptions
+                    .map(
+                      (o) =>
+                        `<option value="${escapeHtml(o.id)}" ${o.id === currentVoiceMode ? "selected" : ""}>${escapeHtml(o.label)}</option>`
+                    )
+                    .join("")}
+                </select>
+                <label class="c34-field-label" for="c34-api-input">Optional Gemini API Key (For Open-Ended Online Chat)</label>
+                <div class="c34-key-row">
+                  <input id="c34-api-input" class="c34-input" type="password" placeholder="Paste Gemini API key..." value="${escapeHtml(savedKey)}" />
+                  <button type="button" id="c34-save-key-btn" class="c34-save-btn">Save</button>
+                </div>
+              </div>
+              `
+                : ""
+            }
+          </div>
+
+          <div>
+            <div class="c34-section-head">
+              <span class="c34-section-label">Guided Movement Routines</span>
+              ${
+                !isDesktop && allRoutines.length > 3
+                  ? `<button type="button" id="c34-more-routines-btn" class="c34-toggle-link">${
+                      state.showAllRoutines ? "Show less" : `Show all (${allRoutines.length})`
+                    }</button>`
+                  : ""
+              }
+            </div>
+            <div>
+              ${visibleRoutines
+                .map((r) => {
+                  const isRunning = state.activeRoutine && state.activeRoutine.id === r.id;
+                  return `
+                    <div class="c34-routine-card ${isRunning ? "active" : ""}">
+                      <div class="c34-routine-info">
+                        <h4 class="c34-routine-title">${escapeHtml(r.title)} <span>• ${escapeHtml(r.duration)}</span></h4>
+                        <p class="c34-routine-desc">${escapeHtml(r.summary)}</p>
+                      </div>
+                      <button type="button" class="c34-start-btn ${isRunning ? "stop" : ""}" data-routine-id="${escapeHtml(r.id)}">
+                        ${isRunning ? "Stop" : "Start"}
+                      </button>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -1153,7 +1258,7 @@
   }
 
   function bindEvents(allRoutines) {
-    document.querySelectorAll(".c33-cam-btn").forEach((btn) => {
+    document.querySelectorAll(".c34-cam-btn").forEach((btn) => {
       btn.onclick = () => {
         state.camera = btn.dataset.cam;
         localStorage.setItem(STORAGE_KEY_CAMERA, state.camera);
@@ -1161,8 +1266,8 @@
       };
     });
 
-    const sendBtn = document.getElementById("c33-send-btn");
-    const inputEl = document.getElementById("c33-prompt-input");
+    const sendBtn = document.getElementById("c34-send-btn");
+    const inputEl = document.getElementById("c34-prompt-input");
     if (sendBtn && inputEl) {
       sendBtn.onclick = () => handlePromptSubmit(inputEl.value);
       inputEl.onkeydown = (e) => {
@@ -1173,22 +1278,38 @@
       };
     }
 
-    const micBtn = document.getElementById("c33-mic-btn");
+    const micBtn = document.getElementById("c34-mic-btn");
     if (micBtn) micBtn.onclick = startVoiceInput;
 
-    const speakBtn = document.getElementById("c33-speak-btn");
+    const gearBtn = document.getElementById("c34-gear-btn");
+    if (gearBtn) {
+      gearBtn.onclick = () => {
+        state.showSettings = !state.showSettings;
+        renderAll();
+      };
+    }
+
+    const moreBtn = document.getElementById("c34-more-routines-btn");
+    if (moreBtn) {
+      moreBtn.onclick = () => {
+        state.showAllRoutines = !state.showAllRoutines;
+        renderAll();
+      };
+    }
+
+    const speakBtn = document.getElementById("c34-speak-btn");
     if (speakBtn) {
       speakBtn.onclick = () => speakText(state.lastReply);
     }
 
-    document.querySelectorAll(".c33-chip").forEach((chip) => {
+    document.querySelectorAll(".c34-chip").forEach((chip) => {
       chip.onclick = () => {
         const idx = Number(chip.dataset.chipIdx);
         if (QUICK_CHIPS[idx]) handlePromptSubmit(QUICK_CHIPS[idx].prompt);
       };
     });
 
-    document.querySelectorAll(".c33-start-btn").forEach((btn) => {
+    document.querySelectorAll(".c34-start-btn").forEach((btn) => {
       btn.onclick = () => {
         const id = btn.dataset.routineId;
         if (state.activeRoutine && state.activeRoutine.id === id) {
@@ -1200,7 +1321,7 @@
       };
     });
 
-    const voiceSelect = document.getElementById("c33-voice-select");
+    const voiceSelect = document.getElementById("c34-voice-select");
     if (voiceSelect) {
       voiceSelect.onchange = () => {
         if (window.CoachVoice && typeof window.CoachVoice.setMode === "function") {
@@ -1210,13 +1331,14 @@
       };
     }
 
-    const saveKeyBtn = document.getElementById("c33-save-key-btn");
-    const apiInput = document.getElementById("c33-api-input");
+    const saveKeyBtn = document.getElementById("c34-save-key-btn");
+    const apiInput = document.getElementById("c34-api-input");
     if (saveKeyBtn && apiInput) {
       saveKeyBtn.onclick = () => {
         localStorage.setItem(STORAGE_KEY_API, apiInput.value.trim());
         state.lastMeta = apiInput.value.trim() ? "Gemini API key saved" : "Gemini API key cleared";
-        renderReplyOnly();
+        state.showSettings = false;
+        renderAll();
       };
     }
   }
@@ -1233,9 +1355,10 @@
     }
 
     injectStyles();
+    modal.classList.add("c34-modal-wide");
     const scrollBox = getScrollContainer(modal);
 
-    if (!document.getElementById("coach-v33-root")) {
+    if (!document.getElementById("coach-v34-root")) {
       const headerEl = Array.from(scrollBox.children).find((el) =>
         (el.textContent || "").includes("Leanne's Wellness Coach")
       );
@@ -1246,20 +1369,20 @@
       });
 
       const root = document.createElement("div");
-      root.id = "coach-v33-root";
-      root.style.padding = "12px 14px 20px 14px";
+      root.id = "coach-v34-root";
+      root.style.padding = "12px 16px 18px 16px";
       scrollBox.appendChild(root);
 
       const tvBtn = Array.from(modal.querySelectorAll("button")).find((b) =>
         /TV View|Exit TV/i.test(b.textContent || "")
       );
-      if (tvBtn && !tvBtn.dataset.c33Bound) {
-        tvBtn.dataset.c33Bound = "1";
+      if (tvBtn && !tvBtn.dataset.c34Bound) {
+        tvBtn.dataset.c34Bound = "1";
         tvBtn.addEventListener("click", () => {
           setTimeout(() => {
             state.isTv = /Exit TV/i.test(tvBtn.textContent || "");
-            const r = document.getElementById("coach-v33-root");
-            if (r) r.classList.toggle("c33-tv", state.isTv);
+            const r = document.getElementById("coach-v34-root");
+            if (r) r.classList.toggle("c34-tv", state.isTv);
             scrollBox.scrollTop = 0;
           }, 40);
         });
@@ -1282,6 +1405,10 @@
       }
     }
   }
+
+  window.addEventListener("resize", () => {
+    if (document.getElementById("coach-v34-root")) renderAll();
+  });
 
   const observer = new MutationObserver(() => mountIntoModal());
   observer.observe(document.documentElement, { childList: true, subtree: true });

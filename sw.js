@@ -1,13 +1,14 @@
-/* sw.js v33 - Offline Service Worker for Wellness Helper & Real-Human Video Coach */
-const CACHE_NAME = "wellness-coach-offline-v33";
-
+/* sw.js v34 - Offline Cache & Fast Video/Coach Asset Support */
+const CACHE_NAME = "wellness-coach-offline-v34";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./coach.js",
-  "./voice.js",
   "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png",
   "./coach-avatar.png",
+  "./voice.js",
+  "./coach.js",
   "./coach-idle.mp4",
   "./coach-talk.mp4",
   "./coach-arms.mp4",
@@ -21,7 +22,11 @@ self.addEventListener("install", (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       Promise.allSettled(
         CORE_ASSETS.map((url) =>
-          cache.add(new Request(url, { cache: "reload" })).catch(() => null)
+          fetch(new Request(url, { cache: "reload" }))
+            .then((res) => {
+              if (res && res.ok) return cache.put(url, res);
+            })
+            .catch(() => null)
         )
       )
     )
@@ -31,11 +36,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME && !key.startsWith("kokoro-voice-model"))
-          .map((key) => caches.delete(key))
-      )
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -44,19 +45,16 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-
-  if (url.hostname.includes("generativelanguage.googleapis.com")) {
-    return;
-  }
+  if (url.origin !== self.location.origin) return;
 
   if (url.pathname.endsWith(".mp4")) {
     event.respondWith(
-      caches.match(req).then((cached) => {
+      caches.match(req, { ignoreSearch: true }).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
-          if (res && res.ok) {
+          if (res && res.status === 200) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
           }
           return res;
         });
@@ -68,12 +66,12 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res && res.ok && url.origin === self.location.origin) {
+        if (res && res.status === 200) {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req, { ignoreSearch: true }))
   );
 });
